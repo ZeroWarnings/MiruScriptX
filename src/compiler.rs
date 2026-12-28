@@ -1042,6 +1042,7 @@ impl<'g> Compiler<'g> {
                 let opcode = match op {
                     UnaryOp::Negate => OpCode::Negate,
                     UnaryOp::Not => OpCode::Not,
+                    UnaryOp::BitNot => OpCode::BitNot,
                 };
                 self.chunk.write_op(opcode, line, column);
             }
@@ -1405,5 +1406,10 @@ fn binary_opcode(op: BinaryOp) -> OpCode {
         BinaryOp::Greater => OpCode::Greater,
         BinaryOp::LessEqual => OpCode::LessEqual,
         BinaryOp::GreaterEqual => OpCode::GreaterEqual,
+        BinaryOp::BitAnd => OpCode::BitAnd,
+        BinaryOp::BitOr => OpCode::BitOr,
+        BinaryOp::BitXor => OpCode::BitXor,
+        BinaryOp::ShiftLeft => OpCode::ShiftLeft,
+        BinaryOp::ShiftRight => OpCode::ShiftRight,
     }
 }

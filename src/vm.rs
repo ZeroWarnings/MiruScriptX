@@ -670,6 +670,7 @@ impl Vm {
                     OpCode::False => self.stack.push(Value::Bool(false)),
                     OpCode::Negate => self.unary(UnaryOp::Negate, chunk, op_ip)?,
                     OpCode::Not => self.unary(UnaryOp::Not, chunk, op_ip)?,
+                    OpCode::BitNot => self.unary(UnaryOp::BitNot, chunk, op_ip)?,
                     OpCode::Add
                     | OpCode::Subtract
                     | OpCode::Multiply
@@ -680,7 +681,12 @@ impl Vm {
                     | OpCode::Less
                     | OpCode::Greater
                     | OpCode::LessEqual
-                    | OpCode::GreaterEqual => self.binary(binary_op(op), chunk, op_ip)?,
+                    | OpCode::GreaterEqual
+                    | OpCode::BitAnd
+                    | OpCode::BitOr
+                    | OpCode::BitXor
+                    | OpCode::ShiftLeft
+                    | OpCode::ShiftRight => self.binary(binary_op(op), chunk, op_ip)?,
                     OpCode::BinaryConst => {
                         let operator = binary_op(OpCode::decode(chunk.code[ip]));
                         let index = chunk.code[ip + 1] as usize;
@@ -1626,6 +1632,12 @@ fn int_binary(op: BinaryOp, a: i64, b: i64) -> Option<Value> {
         BinaryOp::Greater => Value::Bool(a > b),
         BinaryOp::LessEqual => Value::Bool(a <= b),
         BinaryOp::GreaterEqual => Value::Bool(a >= b),
+        BinaryOp::BitAnd => Value::Int(a & b),
+        BinaryOp::BitOr => Value::Int(a | b),
+        BinaryOp::BitXor => Value::Int(a ^ b),
+        // A shift can refuse its width or its result, so the general path has
+        // the only copy of that rule.
+        BinaryOp::ShiftLeft | BinaryOp::ShiftRight => return None,
     };
     Some(value)
 }
@@ -1650,6 +1662,11 @@ fn binary_op(op: OpCode) -> BinaryOp {
         OpCode::Greater => BinaryOp::Greater,
         OpCode::LessEqual => BinaryOp::LessEqual,
         OpCode::GreaterEqual => BinaryOp::GreaterEqual,
+        OpCode::BitAnd => BinaryOp::BitAnd,
+        OpCode::BitOr => BinaryOp::BitOr,
+        OpCode::BitXor => BinaryOp::BitXor,
+        OpCode::ShiftLeft => BinaryOp::ShiftLeft,
+        OpCode::ShiftRight => BinaryOp::ShiftRight,
         other => unreachable!("not a binary opcode: {}", other.name()),
     }
 }

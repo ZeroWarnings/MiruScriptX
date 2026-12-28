@@ -47,6 +47,13 @@ pub fn unary(op: UnaryOp, value: Value) -> Result<Value, String> {
             Value::Float(f) => Ok(Value::Float(-f)),
             other => Err(format!("cannot negate a {}", other.type_name())),
         },
+        UnaryOp::BitNot => match value {
+            Value::Int(n) => Ok(Value::Int(!n)),
+            other => Err(format!(
+                "cannot take the bitwise not of a {}",
+                other.type_name()
+            )),
+        },
         UnaryOp::Not => Ok(Value::Bool(!value.is_truthy())),
     }
 }
@@ -113,6 +120,35 @@ pub fn binary(op: BinaryOp, left: Value, right: Value) -> Result<Value, String> 
         BinaryOp::Greater => Ok(Value::Bool(ordering(left, right)? == Ordering::Greater)),
         BinaryOp::LessEqual => Ok(Value::Bool(ordering(left, right)? != Ordering::Greater)),
         BinaryOp::GreaterEqual => Ok(Value::Bool(ordering(left, right)? != Ordering::Less)),
+        BinaryOp::BitAnd => {
+            let (a, b) = int_pair(&left, &right, "take the bitwise and of", "&&")?;
+            Ok(Value::Int(a & b))
+        }
+        BinaryOp::BitOr => {
+            let (a, b) = int_pair(&left, &right, "take the bitwise or of", "||")?;
+            Ok(Value::Int(a | b))
+        }
+        BinaryOp::BitXor => {
+            let (a, b) = int_pair(&left, &right, "take the bitwise xor of", "!=")?;
+            Ok(Value::Int(a ^ b))
+        }
+        BinaryOp::ShiftLeft => {
+            let (a, width) = shift_pair(&left, &right)?;
+            let shifted = a << width;
+            // Shifting back gives the same integer only when no bit was lost.
+            // A shift to the left is a multiplication by a power of two, and
+            // no integer operation in this language wraps around.
+            if shifted >> width != a {
+                return Err("integer overflow in left shift".to_string());
+            }
+            Ok(Value::Int(shifted))
+        }
+        // Arithmetic: `i64` copies the sign bit, so a negative number stays
+        // negative.
+        BinaryOp::ShiftRight => {
+            let (a, width) = shift_pair(&left, &right)?;
+            Ok(Value::Int(a >> width))
+        }
     }
 }
 
@@ -163,6 +199,44 @@ fn numeric_pair(left: &Value, right: &Value, verb: &str) -> Result<Num, String> 
             left.type_name(),
             right.type_name()
         )),
+    }
+}
+
+/// The two integers of a bitwise operator, or a message naming the operation.
+///
+/// A float refuses, because `1.5` has no bit pattern a program could expect.
+/// Two booleans are most likely a logical operator written with one character
+/// too few, so that message offers `logical`.
+fn int_pair(left: &Value, right: &Value, verb: &str, logical: &str) -> Result<(i64, i64), String> {
+    match (left, right) {
+        (Value::Int(a), Value::Int(b)) => Ok((*a, *b)),
+        (Value::Bool(_), Value::Bool(_)) => Err(format!(
+            "cannot {verb} a bool and a bool (did you mean '{logical}'?)"
+        )),
+        _ => Err(format!(
+            "cannot {verb} a {} and a {}",
+            left.type_name(),
+            right.type_name()
+        )),
+    }
+}
+
+/// The integer to shift and a width that is safe to shift by.
+///
+/// An `i64` has 64 bits, so a width is from 0 to 63. Rust panics on a wider
+/// shift in a debug build and masks the width in a release build, so the check
+/// is what makes the answer the same in both.
+fn shift_pair(left: &Value, right: &Value) -> Result<(i64, u32), String> {
+    let (Value::Int(a), Value::Int(width)) = (left, right) else {
+        return Err(format!(
+            "cannot shift a {} by a {}",
+            left.type_name(),
+            right.type_name()
+        ));
+    };
+    match u32::try_from(*width) {
+        Ok(width) if width < i64::BITS => Ok((*a, width)),
+        _ => Err(format!("shift width must be from 0 to 63 but got {width}")),
     }
 }
 
@@ -329,6 +403,11 @@ mod tests {
             BinaryOp::Greater,
             BinaryOp::LessEqual,
             BinaryOp::GreaterEqual,
+            BinaryOp::BitAnd,
+            BinaryOp::BitOr,
+            BinaryOp::BitXor,
+            BinaryOp::ShiftLeft,
+            BinaryOp::ShiftRight,
         ] {
             assert_eq!(
                 binary(op, caught_error(), Value::Int(1)).err().unwrap(),
@@ -480,6 +559,49 @@ mod tests {
             unary(UnaryOp::Negate, Value::Int(i64::MIN)).err().unwrap(),
             "integer overflow while negating"
         );
+    }
+
+    /// The integer an operator gives for two integers, or its message.
+    fn on_ints(op: BinaryOp, a: i64, b: i64) -> Result<i64, String> {
+        match binary(op, Value::Int(a), Value::Int(b))? {
+            Value::Int(n) => Ok(n),
+            other => panic!("{op:?} gave a {}", other.type_name()),
+        }
+    }
+
+    #[test]
+    fn a_shift_refuses_a_width_that_an_integer_does_not_have() {
+        for op in [BinaryOp::ShiftLeft, BinaryOp::ShiftRight] {
+            assert_eq!(on_ints(op, 0, 63), Ok(0));
+            for width in [64, -1, 1 << 32, i64::MAX, i64::MIN] {
+                assert_eq!(
+                    on_ints(op, 0, width),
+                    Err(format!("shift width must be from 0 to 63 but got {width}"))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_left_shift_refuses_to_lose_a_bit() {
+        // The two sides of the limit, for each sign. `-1 << 63` is the smallest
+        // integer and is exact. `1 << 63` would be that same negative number.
+        assert_eq!(on_ints(BinaryOp::ShiftLeft, 1, 62), Ok(1 << 62));
+        assert_eq!(on_ints(BinaryOp::ShiftLeft, -1, 63), Ok(i64::MIN));
+        for (a, width) in [(1, 63), (2, 62), (-3, 62), (i64::MAX, 1), (i64::MIN, 1)] {
+            assert_eq!(
+                on_ints(BinaryOp::ShiftLeft, a, width),
+                Err("integer overflow in left shift".to_string()),
+                "{a} << {width}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_right_shift_keeps_the_sign() {
+        assert_eq!(on_ints(BinaryOp::ShiftRight, -8, 1), Ok(-4));
+        assert_eq!(on_ints(BinaryOp::ShiftRight, -1, 63), Ok(-1));
+        assert_eq!(on_ints(BinaryOp::ShiftRight, i64::MAX, 62), Ok(1));
     }
 
     #[test]

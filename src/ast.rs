@@ -400,9 +400,10 @@ pub enum ExprKind {
 pub enum UnaryOp {
     Negate, // -
     Not,    // !
+    BitNot, // ~
 }
 
-/// Infix arithmetic and comparison operators.
+/// Infix arithmetic, comparison, and bitwise operators.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOp {
     Add,
@@ -416,6 +417,11 @@ pub enum BinaryOp {
     Greater,
     LessEqual,
     GreaterEqual,
+    BitAnd,     // &
+    BitOr,      // |
+    BitXor,     // ^
+    ShiftLeft,  // <<
+    ShiftRight, // >>
 }
 
 /// Short-circuiting logical operators.

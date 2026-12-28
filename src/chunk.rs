@@ -29,6 +29,8 @@ pub enum OpCode {
     Negate,
     /// Logically negate the value on top of the stack.
     Not,
+    /// Invert each bit of the integer on top of the stack.
+    BitNot,
     Add,
     Subtract,
     Multiply,
@@ -40,6 +42,11 @@ pub enum OpCode {
     Greater,
     LessEqual,
     GreaterEqual,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
     /// Pop a value and bind it to a global. Two operand bytes: a big-endian slot
     /// in the shared global table.
     DefineGlobal,
@@ -237,13 +244,14 @@ pub enum OpCode {
 /// Every opcode in declaration order, so a byte decodes by indexing rather than
 /// by comparison. The order must match the enum, which `opcodes_match_their_byte`
 /// checks.
-const OPCODES: [OpCode; 52] = [
+const OPCODES: [OpCode; 58] = [
     OpCode::Constant,
     OpCode::Nil,
     OpCode::True,
     OpCode::False,
     OpCode::Negate,
     OpCode::Not,
+    OpCode::BitNot,
     OpCode::Add,
     OpCode::Subtract,
     OpCode::Multiply,
@@ -255,6 +263,11 @@ const OPCODES: [OpCode; 52] = [
     OpCode::Greater,
     OpCode::LessEqual,
     OpCode::GreaterEqual,
+    OpCode::BitAnd,
+    OpCode::BitOr,
+    OpCode::BitXor,
+    OpCode::ShiftLeft,
+    OpCode::ShiftRight,
     OpCode::DefineGlobal,
     OpCode::GetGlobal,
     OpCode::SetGlobal,
@@ -325,6 +338,7 @@ impl OpCode {
             OpCode::False => "FALSE",
             OpCode::Negate => "NEGATE",
             OpCode::Not => "NOT",
+            OpCode::BitNot => "BIT_NOT",
             OpCode::Add => "ADD",
             OpCode::Subtract => "SUBTRACT",
             OpCode::Multiply => "MULTIPLY",
@@ -336,6 +350,11 @@ impl OpCode {
             OpCode::Greater => "GREATER",
             OpCode::LessEqual => "LESS_EQUAL",
             OpCode::GreaterEqual => "GREATER_EQUAL",
+            OpCode::BitAnd => "BIT_AND",
+            OpCode::BitOr => "BIT_OR",
+            OpCode::BitXor => "BIT_XOR",
+            OpCode::ShiftLeft => "SHIFT_LEFT",
+            OpCode::ShiftRight => "SHIFT_RIGHT",
             OpCode::DefineGlobal => "DEFINE_GLOBAL",
             OpCode::GetGlobal => "GET_GLOBAL",
             OpCode::SetGlobal => "SET_GLOBAL",

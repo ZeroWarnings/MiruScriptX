@@ -416,21 +416,25 @@ fn precedence(expr: &Expr) -> u8 {
         ExprKind::Binary { op, .. } => match op {
             BinaryOp::Equal | BinaryOp::NotEqual => 3,
             BinaryOp::Less | BinaryOp::Greater | BinaryOp::LessEqual | BinaryOp::GreaterEqual => 4,
-            BinaryOp::Add | BinaryOp::Subtract => 5,
-            BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo => 6,
+            BinaryOp::BitOr => 5,
+            BinaryOp::BitXor => 6,
+            BinaryOp::BitAnd => 7,
+            BinaryOp::ShiftLeft | BinaryOp::ShiftRight => 8,
+            BinaryOp::Add | BinaryOp::Subtract => 9,
+            BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo => 10,
         },
         // Looser than every operator, `or` included, because `try` takes the
-        // whole expression after it. Left at the wildcard's 9 the printer would
+        // whole expression after it. Left at the wildcard's 13 the printer would
         // drop the parentheses in `(try f()) + 1` and reprint it as
         // `try f() + 1`, which parses back as a different tree.
         ExprKind::Try(_) => 0,
-        ExprKind::Unary { .. } => 7,
+        ExprKind::Unary { .. } => 11,
         // Field binds like the other postfix forms. The arm below ends in a
-        // wildcard, so a variant missing here silently takes 9 and the printer
+        // wildcard, so a variant missing here silently takes 13 and the printer
         // then drops parentheses it needed. Nothing fails; the output is just
         // wrong.
-        ExprKind::Call { .. } | ExprKind::Index { .. } | ExprKind::Field { .. } => 8,
-        _ => 9,
+        ExprKind::Call { .. } | ExprKind::Index { .. } | ExprKind::Field { .. } => 12,
+        _ => 13,
     }
 }
 
@@ -492,10 +496,10 @@ fn fmt_expr(expr: &Expr) -> String {
             }
         }
         ExprKind::Field { target, name } => {
-            format!("{}.{name}", fmt_operand(target, 8))
+            format!("{}.{name}", fmt_operand(target, 12))
         }
         ExprKind::Index { target, index } => {
-            format!("{}[{}]", fmt_operand(target, 8), fmt_expr(index))
+            format!("{}[{}]", fmt_operand(target, 12), fmt_expr(index))
         }
         // Always on one line. An arm is one expression, so there is nothing to
         // break across lines, and the whole point of the form is that the
@@ -523,8 +527,9 @@ fn fmt_expr(expr: &Expr) -> String {
             let symbol = match op {
                 UnaryOp::Negate => "-",
                 UnaryOp::Not => "!",
+                UnaryOp::BitNot => "~",
             };
-            format!("{symbol}{}", fmt_operand(operand, 7))
+            format!("{symbol}{}", fmt_operand(operand, 11))
         }
         ExprKind::Binary { op, left, right } => {
             let power = precedence(expr);
@@ -549,7 +554,7 @@ fn fmt_expr(expr: &Expr) -> String {
         }
         ExprKind::Call { callee, arguments } => {
             let args: Vec<String> = arguments.iter().map(fmt_expr).collect();
-            format!("{}({})", fmt_operand(callee, 8), args.join(", "))
+            format!("{}({})", fmt_operand(callee, 12), args.join(", "))
         }
         ExprKind::Function { params, body } => {
             format!("fn({}) {}", fmt_params(params), block_inline(body))
@@ -583,6 +588,11 @@ fn binary_symbol(op: BinaryOp) -> &'static str {
         BinaryOp::Greater => ">",
         BinaryOp::LessEqual => "<=",
         BinaryOp::GreaterEqual => ">=",
+        BinaryOp::BitAnd => "&",
+        BinaryOp::BitOr => "|",
+        BinaryOp::BitXor => "^",
+        BinaryOp::ShiftLeft => "<<",
+        BinaryOp::ShiftRight => ">>",
     }
 }
 
