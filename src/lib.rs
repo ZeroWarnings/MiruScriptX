@@ -812,6 +812,69 @@ mod tests {
         );
     }
 
+    /// Every colour builtin reaches the host, and none of them is output.
+    #[test]
+    fn the_colour_builtins_reach_the_host() {
+        let done = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let captured = run_capture_all_with(
+            "set_colour(\"red\")\nset_background(\"bright_blue\")\nprint(\"hot\")\nreset_colour()",
+            &[],
+            Host {
+                screen: Box::new(ScriptedScreen {
+                    done: std::rc::Rc::clone(&done),
+                }),
+                ..Host::none()
+            },
+        )
+        .expect("the program runs");
+        assert_eq!(captured.out, "hot\n");
+        assert_eq!(
+            done.borrow().as_slice(),
+            ["colour red", "background bright_blue", "reset"]
+        );
+    }
+
+    /// A name that is not a colour is an error, and the host hears nothing.
+    ///
+    /// An upper case letter is a wrong name too. One spelling for each colour
+    /// can become two later, and two can never become one.
+    #[test]
+    fn a_wrong_colour_never_reaches_the_host() {
+        for call in ["set_colour", "set_background"] {
+            for name in ["purple", "Red", "", "bright", "bright_"] {
+                let done = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let Err(error) = run_capture_all_with(
+                    &format!("{call}(\"{name}\")"),
+                    &[],
+                    Host {
+                        screen: Box::new(ScriptedScreen {
+                            done: std::rc::Rc::clone(&done),
+                        }),
+                        ..Host::none()
+                    },
+                ) else {
+                    panic!("{call} took {name:?}");
+                };
+                assert_eq!(
+                    error[0].message,
+                    format!(
+                        "{call} does not know the colour '{name}'. The colours are black, \
+                         red, green, yellow, blue, magenta, cyan, white, and each of them \
+                         with 'bright_' in front"
+                    )
+                );
+                assert!(done.borrow().is_empty());
+            }
+            let Err(error) = run_capture_all(&format!("{call}(3)")) else {
+                panic!("{call} took an integer");
+            };
+            assert_eq!(
+                error.message,
+                format!("{call} expects a string but got a int")
+            );
+        }
+    }
+
     /// **Drawing does not go into the program's output.**
     ///
     /// `clear` reaches the screen capability, never `Output::write`. Were the
@@ -848,6 +911,9 @@ mod tests {
             "hide_cursor()",
             "show_cursor()",
             "term_size()",
+            "set_colour(\"red\")",
+            "set_background(\"red\")",
+            "reset_colour()",
         ] {
             let Err(error) = run_capture_all(program) else {
                 panic!("{program} worked on a host with no terminal");

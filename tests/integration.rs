@@ -457,6 +457,86 @@ fn hiding_the_cursor_puts_no_control_codes_in_a_pipe() {
     assert_eq!(output.stdout, b"x\n");
 }
 
+/// Colour puts nothing in a pipe, during the program or at its end. A wrong
+/// name is an error there too, so a test that uses a pipe finds the mistake.
+#[test]
+fn colour_puts_no_control_codes_in_a_pipe() {
+    let output = run_eval(
+        "-e",
+        "set_colour(\"red\")\nset_background(\"blue\")\nprint(\"x\")\nreset_colour()\nset_colour(\"red\")",
+    );
+    assert_eq!(output.stdout, b"x\n");
+    assert!(output.status.success());
+
+    assert!(!run_eval("-e", "set_colour(\"purple\")").status.success());
+}
+
+/// Run a program with a real terminal as its output and its errors.
+///
+/// Gives what the terminal received. The two streams share the terminal, so
+/// the order of the bytes is the order that a person sees.
+#[cfg(unix)]
+fn run_on_a_terminal(source: &str) -> String {
+    use std::io::Read;
+
+    let terminal = nix::pty::openpty(None, None).expect("a pseudo terminal");
+    let error_side = terminal.slave.try_clone().expect("a second handle");
+    let mut child = miru()
+        .arg("-e")
+        .arg(source)
+        .stdin(std::process::Stdio::null())
+        .stdout(terminal.slave)
+        .stderr(error_side)
+        .spawn()
+        .expect("failed to launch the miru binary");
+
+    // The end of the program closes the terminal. Linux reports that as an
+    // error and macOS as the end of the file.
+    let mut seen = Vec::new();
+    let mut master = std::fs::File::from(terminal.master);
+    let mut buffer = [0u8; 1024];
+    while let Ok(count) = master.read(&mut buffer) {
+        if count == 0 {
+            break;
+        }
+        seen.extend_from_slice(&buffer[..count]);
+    }
+    child.wait().expect("the program ends");
+    String::from_utf8(seen).expect("utf-8")
+}
+
+/// **The terminal gets its colours back, for each way a program can end.**
+///
+/// For an error, the colours come back before the report, or the report is in
+/// the colour that the program left.
+#[cfg(unix)]
+#[test]
+fn the_terminal_gets_its_colours_back() {
+    let draw = "set_colour(\"red\")\nset_background(\"bright_blue\")\nprint(\"hot\")\n";
+    let drawn = "\x1b[31m\x1b[104mhot\r\n";
+    let reset = "\x1b[39;49m";
+
+    assert_eq!(run_on_a_terminal(draw), format!("{drawn}{reset}"));
+    assert_eq!(
+        run_on_a_terminal(&format!("{draw}exit(3)")),
+        format!("{drawn}{reset}")
+    );
+
+    let failed = run_on_a_terminal(&format!("{draw}print(1 / 0)"));
+    assert!(
+        failed.starts_with(&format!("{drawn}{reset}miru: ")),
+        "the terminal received {failed:?}"
+    );
+
+    // A program that already did it gets no second one.
+    assert_eq!(
+        run_on_a_terminal(&format!("{draw}reset_colour()")),
+        format!("{drawn}{reset}")
+    );
+    // A program with no colour gets none at all.
+    assert_eq!(run_on_a_terminal("print(\"plain\")"), "plain\r\n");
+}
+
 /// Snake takes one key per tick, and ends when the keys run out.
 ///
 /// Three arrow keys means three ticks, then the fourth read finds the end of

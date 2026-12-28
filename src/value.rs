@@ -456,7 +456,7 @@ impl<'a> Ambient<'a> {
         self.keyboard.key_ready()
     }
 
-    /// The host's terminal, for the five builtins that draw on one.
+    /// The host's terminal, for the builtins that draw on one.
     pub fn screen(&mut self) -> &mut dyn Screen {
         self.screen
     }

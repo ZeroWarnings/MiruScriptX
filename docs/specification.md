@@ -1166,7 +1166,7 @@ contains the import.
 
 ## 8. Builtins
 
-There are 71 builtins. A program can use each of them without an import.
+There are 74 builtins. A program can use each of them without an import.
 
 A builtin refuses a caught error, and stops the program. There are two
 exceptions: `type` and `is_error` accept one, because a program uses them to
@@ -1666,6 +1666,9 @@ end: the last statement, an error, and `exit`.
 | `hide_cursor()` | 0 | Stops the terminal from drawing the cursor. Gives `nil`. |
 | `show_cursor()` | 0 | Draws the cursor again. Gives `nil`. |
 | `term_size()` | 0 | An array of two integers: the columns, then the rows. |
+| `set_colour(name)` | 1 | Draws the text that follows in that colour. Gives `nil`. |
+| `set_background(name)` | 1 | Draws that colour behind the text that follows. Gives `nil`. |
+| `reset_colour()` | 0 | Goes back to the colours that the terminal had. Gives `nil`. |
 
 The terminal is a capability. Section 8.2 gives the rule for the file system,
 8.9 for the clock, and 8.11 for the keyboard. The terminal is the fourth. A host

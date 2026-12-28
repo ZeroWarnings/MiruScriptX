@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use crate::globals::Globals;
 use crate::value::{
-    Ambient, AmbientFn, Builtin, BuiltinFn, HostBuiltin, HostFn, Input, NativeFn, Output, System,
-    SystemFn, Value,
+    Ambient, AmbientFn, Builtin, BuiltinFn, Colour, HostBuiltin, HostFn, Input, NativeFn, Output,
+    System, SystemFn, Value,
 };
 
 /// Register every builtin into a program's globals.
@@ -82,6 +82,9 @@ pub fn register(globals: &mut Globals) {
     define_ambient(globals, "hide_cursor", hide_cursor);
     define_ambient(globals, "show_cursor", show_cursor);
     define_ambient(globals, "term_size", term_size);
+    define_ambient(globals, "set_colour", set_colour);
+    define_ambient(globals, "set_background", set_background);
+    define_ambient(globals, "reset_colour", reset_colour);
     define_host(globals, "sort", sort);
     define_host(globals, "map", map);
     define_host(globals, "filter", filter);
@@ -1836,6 +1839,56 @@ fn term_size(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     Ok(Value::array(vec![Value::Int(columns), Value::Int(rows)]))
 }
 
+/// The colour that an argument names.
+///
+/// The name is checked here and not in the host, so a wrong name is an error
+/// also when the output is a file. A host that does nothing for a file would
+/// hide the mistake until somebody ran the program on a terminal.
+fn colour_argument(name: &str, value: &Value) -> Result<Colour, String> {
+    let Value::Str(text) = value else {
+        return Err(format!(
+            "{name} expects a string but got a {}",
+            value.type_name()
+        ));
+    };
+    Colour::from_name(text).ok_or_else(|| {
+        format!(
+            "{name} does not know the colour '{text}'. The colours are {}, and \
+             each of them with 'bright_' in front",
+            Colour::NAMES[..8].join(", ")
+        )
+    })
+}
+
+/// `set_colour(name)` draws the text that follows in that colour.
+///
+/// **A call that changes the terminal, and not a function that wraps a
+/// string.** A wrapper reads better, and the string that it gives has the
+/// control characters inside it. A program that writes such a string to a file
+/// puts them in the file. This goes through the screen, so it does nothing
+/// when the output is not a terminal.
+///
+/// **The colours come back by themselves when the program ends**, as the
+/// cursor does after `hide_cursor`.
+fn set_colour(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
+    check_arity("set_colour", &args, 1)?;
+    let colour = colour_argument("set_colour", &args[0])?;
+    ambient.screen().set_colour(colour).map(|()| Value::Nil)
+}
+
+/// `set_background(name)` draws that colour behind the text that follows.
+fn set_background(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
+    check_arity("set_background", &args, 1)?;
+    let colour = colour_argument("set_background", &args[0])?;
+    ambient.screen().set_background(colour).map(|()| Value::Nil)
+}
+
+/// `reset_colour()` goes back to the two colours that the terminal had.
+fn reset_colour(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
+    check_arity("reset_colour", &args, 0)?;
+    ambient.screen().reset_colour().map(|()| Value::Nil)
+}
+
 /// `input()` reads one line from the input source and returns it as a string,
 /// or `nil` at end of input. `input(prompt)` writes the prompt string first.
 fn input(out: &mut dyn Output, input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
@@ -1907,9 +1960,9 @@ impl Args {
     ///
     /// Fifty-one is the count of `define` calls, not the count of builtins.
     /// The two were the same figure until 1.1 and are not any more: there are
-    /// seventy-one builtins, of which four take a `SystemFn`, twelve take an
-    /// `AmbientFn`, and four take a `HostFn`, and none of those twenty would
-    /// be touched by such a change.
+    /// seventy-four builtins, of which four take a `SystemFn`, fifteen take an
+    /// `AmbientFn`, and four take a `HostFn`, and none of those twenty-three
+    /// would be touched by such a change.
     pub fn into_vec(self) -> Vec<Value> {
         match self {
             Args::One(a) => vec![a],
@@ -3117,21 +3170,21 @@ mod count {
              above and by the trampoline section of docs/architecture.md."
         );
         assert_eq!(
-            ambient, 12,
-            "{ambient} builtins take an AmbientFn, not 12. This kind arrived in \
+            ambient, 15,
+            "{ambient} builtins take an AmbientFn, not 15. This kind arrived in \
              1.5 and is quoted by `Args::into_vec` above."
         );
         assert_eq!(
             plain + system + ambient,
-            67,
-            "{} builtins reach `call_native`, not 67. Quoted by the caught-error \
+            70,
+            "{} builtins reach `call_native`, not 70. Quoted by the caught-error \
              guard in `Vm::call_native`.",
             plain + system + ambient
         );
         assert_eq!(
             host, 4,
             "{host} builtins are higher-order, not 4. Quoted by the same two \
-             places, which say the other twenty take a different signature."
+             places, which say the other twenty-three take a different signature."
         );
         assert_eq!(
             plain + system + ambient + host,
@@ -3144,7 +3197,7 @@ mod count {
 /// Every builtin, in registration order. Pinned so the count cannot drift and
 /// so the specification has one list to be generated from rather than a second
 /// hand-written one that can disagree.
-pub const BUILTIN_NAMES: [&str; 71] = [
+pub const BUILTIN_NAMES: [&str; 74] = [
     "print",
     "eprint",
     "exit",
@@ -3212,6 +3265,9 @@ pub const BUILTIN_NAMES: [&str; 71] = [
     "hide_cursor",
     "show_cursor",
     "term_size",
+    "set_colour",
+    "set_background",
+    "reset_colour",
     "sort",
     "map",
     "filter",
