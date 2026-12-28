@@ -766,6 +766,25 @@ mod tests {
             Ok(())
         }
 
+        fn set_colour(&mut self, colour: value::Colour) -> Result<(), String> {
+            self.done
+                .borrow_mut()
+                .push(format!("colour {}", colour.name()));
+            Ok(())
+        }
+
+        fn set_background(&mut self, colour: value::Colour) -> Result<(), String> {
+            self.done
+                .borrow_mut()
+                .push(format!("background {}", colour.name()));
+            Ok(())
+        }
+
+        fn reset_colour(&mut self) -> Result<(), String> {
+            self.done.borrow_mut().push("reset".to_string());
+            Ok(())
+        }
+
         fn size(&mut self) -> Result<(i64, i64), String> {
             Ok((80, 24))
         }

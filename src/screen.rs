@@ -30,18 +30,47 @@
 //! `size` is the exception and refuses, because there is no honest number to
 //! give. See [`RealScreen::size`].
 
+use miruscriptx::value::Colour;
 use std::io::Write;
+
+/// Gives back the text colour and the background, and nothing else.
+///
+/// Not `\x1b[0m`, which also ends bold and underline. This module did not
+/// start those, so it does not end them.
+const RESET_COLOUR: &str = "\x1b[39;49m";
+
+/// The sequence that selects a text colour.
+///
+/// The first eight colours and the bright eight are two separate ranges.
+fn foreground(colour: Colour) -> String {
+    let index = colour.index();
+    let code = if index < 8 { 30 + index } else { 82 + index };
+    format!("\x1b[{code}m")
+}
+
+/// The sequence that selects a background. Each code is ten above its text
+/// colour.
+fn background(colour: Colour) -> String {
+    let index = colour.index();
+    let code = if index < 8 { 40 + index } else { 92 + index };
+    format!("\x1b[{code}m")
+}
 
 /// The terminal `miru` gives a program.
 ///
-/// Holds whether the cursor was hidden, so [`Drop`] can put it back.
+/// Holds whether the cursor was hidden and whether a colour was set, so
+/// [`Drop`] can put them back.
 pub struct RealScreen {
     hidden: bool,
+    coloured: bool,
 }
 
 impl RealScreen {
     pub fn new() -> RealScreen {
-        RealScreen { hidden: false }
+        RealScreen {
+            hidden: false,
+            coloured: false,
+        }
     }
 
     /// Send an escape sequence, or do nothing where there is no terminal.
@@ -105,6 +134,22 @@ impl miruscriptx::value::Screen for RealScreen {
         Ok(())
     }
 
+    fn set_colour(&mut self, colour: Colour) -> Result<(), String> {
+        self.coloured = self.escape(&foreground(colour))?;
+        Ok(())
+    }
+
+    fn set_background(&mut self, colour: Colour) -> Result<(), String> {
+        self.coloured = self.escape(&background(colour))?;
+        Ok(())
+    }
+
+    fn reset_colour(&mut self) -> Result<(), String> {
+        self.escape(RESET_COLOUR)?;
+        self.coloured = false;
+        Ok(())
+    }
+
     /// The terminal's size, or a refusal where there is no terminal.
     ///
     /// **This is the one operation here that refuses rather than doing
@@ -121,7 +166,7 @@ impl miruscriptx::value::Screen for RealScreen {
 }
 
 impl Drop for RealScreen {
-    /// Put the cursor back, however the program ended.
+    /// Put the cursor and the colours back, however the program ended.
     ///
     /// The same reasoning as `RawMode`'s `Drop`, and it matters more. A
     /// terminal left in raw mode is confusing; a terminal left with no cursor
@@ -129,13 +174,17 @@ impl Drop for RealScreen {
     /// the person no clue what did it. A program can end normally, with an
     /// error, or through `exit`, and only the first is somewhere a call could
     /// have been written.
+    ///
+    /// A run drops its host before it gives back its errors, so the report of
+    /// an error is not in the colour that the program left.
     fn drop(&mut self) {
+        // Nothing to do about a failure. The program is on its way out and
+        // there is nobody left to tell.
+        if self.coloured {
+            let _ = self.escape(RESET_COLOUR);
+        }
         if self.hidden {
-            // Nothing to do about a failure. The program is on its way out and
-            // there is nobody left to tell.
-            let mut out = std::io::stdout();
-            let _ = out.write_all(b"\x1b[?25h");
-            let _ = out.flush();
+            let _ = self.escape("\x1b[?25h");
         }
     }
 }
@@ -256,5 +305,41 @@ mod platform {
             return Err("the console did not report a size".to_string());
         }
         Ok((columns, rows))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn colour(name: &str) -> Colour {
+        Colour::from_name(name).expect("a colour with this name")
+    }
+
+    /// The codes are the ones of ECMA-48, with the bright eight that each
+    /// terminal added after it. The two ends of each range are here, because a
+    /// range that starts at the wrong number is the likely fault.
+    #[test]
+    fn each_range_of_colours_starts_and_ends_at_its_code() {
+        assert_eq!(foreground(colour("black")), "\x1b[30m");
+        assert_eq!(foreground(colour("white")), "\x1b[37m");
+        assert_eq!(foreground(colour("bright_black")), "\x1b[90m");
+        assert_eq!(foreground(colour("bright_white")), "\x1b[97m");
+        assert_eq!(background(colour("black")), "\x1b[40m");
+        assert_eq!(background(colour("white")), "\x1b[47m");
+        assert_eq!(background(colour("bright_black")), "\x1b[100m");
+        assert_eq!(background(colour("bright_white")), "\x1b[107m");
+    }
+
+    /// The order of the names decides the code, so each name is checked.
+    #[test]
+    fn the_names_are_in_the_order_of_the_terminal() {
+        let order = [
+            "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+        ];
+        for (index, name) in order.iter().enumerate() {
+            assert_eq!(colour(name).index(), index as u8);
+            assert_eq!(colour(&format!("bright_{name}")).index(), index as u8 + 8);
+        }
     }
 }

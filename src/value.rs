@@ -259,6 +259,57 @@ impl Keyboard for NoKeyboard {
     }
 }
 
+/// One of the sixteen colours that a terminal has a name for.
+///
+/// **Sixteen, and not 256 or twenty-four bits.** These are the ones that each
+/// terminal in use can show, and the person who uses the terminal chooses how
+/// they look. The larger sets can be added beside this one. The names cannot
+/// be changed, because a program holds them.
+///
+/// A type of its own rather than a string, so that a [`Screen`] cannot receive
+/// a name that is not a colour. A wrong name is then an error on every host,
+/// and also when the output is a file and nothing is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colour(u8);
+
+impl Colour {
+    /// The names, in the order that the terminal numbers them.
+    pub const NAMES: [&'static str; 16] = [
+        "black",
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "magenta",
+        "cyan",
+        "white",
+        "bright_black",
+        "bright_red",
+        "bright_green",
+        "bright_yellow",
+        "bright_blue",
+        "bright_magenta",
+        "bright_cyan",
+        "bright_white",
+    ];
+
+    /// The colour with this name, or `None` if there is no such name.
+    pub fn from_name(name: &str) -> Option<Colour> {
+        let index = Colour::NAMES.iter().position(|known| *known == name)?;
+        Some(Colour(index as u8))
+    }
+
+    /// The name, as a program writes it.
+    pub fn name(self) -> &'static str {
+        Colour::NAMES[usize::from(self.0)]
+    }
+
+    /// The number of the colour, from 0 through 15. The bright ones start at 8.
+    pub fn index(self) -> u8 {
+        self.0
+    }
+}
+
 /// The terminal a program can draw on, as distinct from the stream it writes to.
 ///
 /// **This is not [`Output`], and the difference is the reason it is a fourth
@@ -280,6 +331,7 @@ impl Keyboard for NoKeyboard {
 /// matters more here: a program that fails with the cursor hidden leaves a
 /// terminal that looks broken long after the program is gone. `miru` restores
 /// it in a `Drop`, which runs on a normal end, on an error, and on `exit`.
+/// **The same rule holds for the colours.**
 pub trait Screen {
     /// Clear the screen and put the cursor at the top left.
     fn clear(&mut self) -> Result<(), String>;
@@ -296,6 +348,15 @@ pub trait Screen {
 
     /// Draw the cursor again.
     fn show_cursor(&mut self) -> Result<(), String>;
+
+    /// Draw the text that follows in this colour.
+    fn set_colour(&mut self, colour: Colour) -> Result<(), String>;
+
+    /// Draw this colour behind the text that follows.
+    fn set_background(&mut self, colour: Colour) -> Result<(), String>;
+
+    /// Go back to the two colours that the terminal had.
+    fn reset_colour(&mut self) -> Result<(), String>;
 
     /// How many columns and rows the terminal has.
     fn size(&mut self) -> Result<(i64, i64), String>;
@@ -326,6 +387,18 @@ impl Screen for NoScreen {
     }
 
     fn show_cursor(&mut self) -> Result<(), String> {
+        Err(NoScreen::REFUSAL.to_string())
+    }
+
+    fn set_colour(&mut self, _colour: Colour) -> Result<(), String> {
+        Err(NoScreen::REFUSAL.to_string())
+    }
+
+    fn set_background(&mut self, _colour: Colour) -> Result<(), String> {
+        Err(NoScreen::REFUSAL.to_string())
+    }
+
+    fn reset_colour(&mut self) -> Result<(), String> {
         Err(NoScreen::REFUSAL.to_string())
     }
 
