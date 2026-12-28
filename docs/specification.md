@@ -1359,6 +1359,25 @@ of them as a value.
 | `sum(a)` | 1 array | The numbers in the array, added. An empty array gives `0`. |
 | `product(a)` | 1 array | The numbers in the array, multiplied. An empty array gives `1`. |
 
+**`sin` and `cos` take an angle in radians.** A full turn is `2 * pi()`. To
+change an angle from degrees, multiply it by `pi() / 180`.
+
+`sin` and `cos` accept an integer or a float. The result is always a `float`,
+so `sin(0)` is `0.0`. An infinite angle has no sine and no cosine, and gives
+the error `<name> of an infinite number`. A `nan` that arrives in the argument
+is carried.
+
+The value `pi()` gives is the float nearest to the ratio, not the ratio. A
+result can therefore be near to zero and not equal to zero. A float prints with
+no exponent, so such a result has many digits. The last digits of a result can
+be different on a different host.
+
+```
+print(cos(pi()))    // -1.0
+print(sin(pi()))    // 0.00000000000000012246467991473532
+print(sin(90))      // 0.8939966636005579, because 90 is in radians
+```
+
 `sum` and `product` give an `int` for an array of integers, and a `float` for
 an array that has one or more floats. Section 5.2 gives the promotion rule.
 Overflow of the integer form is an error, as it is for each other integer

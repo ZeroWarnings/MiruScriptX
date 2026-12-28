@@ -1606,6 +1606,8 @@ let result = sort(by_name, fn(p) { return p.age })
 - `min(...)` and `max(...)` take any number of numeric arguments.
 - `floor(x)`, `ceil(x)`, and `round(x)` return integers.
 - `sqrt(x)` is the square root (a float); `pow(base, exp)` raises to a power.
+- `sin(angle)` and `cos(angle)` take an angle in **radians** and return a float.
+  `pi()` is half a turn.
 - `sum(array)` adds the numbers in an array and `product(array)` multiplies
   them. An empty array gives `0` and `1`, so that adding up the pieces of a
   split array still gives the total.
@@ -1624,6 +1626,27 @@ Both `sqrt` and `pow` refuse an answer that is not a real number, so
 `sqrt(-1)` and `pow(-8.0, 0.5)` are errors rather than a quiet `nan` that
 travels through your arithmetic and surfaces somewhere unrelated. A whole-number
 exponent is unaffected: `pow(-8.0, 2.0)` is `64.0`.
+
+**`sin` and `cos` are what let a thing move at an angle.** The cosine is how far
+it goes across and the sine is how far it goes down:
+
+```
+let angle = 30 * pi() / 180     // 30 degrees, in radians
+let speed = 2.0
+let x = 10.0
+let y = 5.0
+x += cos(angle) * speed
+y += sin(angle) * speed
+move_to(round(x), round(y))
+```
+
+Keep `x` and `y` as floats and round only to draw. Rounding the position itself
+loses the angle.
+
+The angle is in radians, so `sin(90)` is not `1.0`. Multiply degrees by
+`pi() / 180` first. Expect answers that are nearly zero rather than zero:
+`sin(pi())` prints `0.00000000000000012246467991473532`, because a float cannot
+hold pi exactly. Compare with a margin, not with `==`.
 
 `floor`, `ceil`, `round` and `int` refuse a float too large to be an integer,
 the same way `abs` and `sum` refuse an overflow, rather than answering with the

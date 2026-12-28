@@ -8,6 +8,18 @@ All notable changes to MiruScriptX are recorded here. The format is based on
 Keep a Changelog (https://keepachangelog.com), and the project aims to follow
 semantic versioning.
 
+## Unreleased
+
+### Added
+
+- **`sin(a)`, `cos(a)`, and `pi()`.** Closes #34. A program had `+= 1` as its
+  only arithmetic for a direction, so 45 degrees was the only angle it could
+  move at. The angle is in **radians**, and that is permanent, because a 2.x
+  release cannot change what a builtin does. Radians can gain a converter from
+  degrees later. Degrees could never gain a radian form, because the name would
+  be spent. The result is always a float. An infinite angle is refused rather
+  than answered with `nan`, as `mod` and `pow` do.
+
 ## 2.1.0 (2026-08-24)
 
 ### Added
