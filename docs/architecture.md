@@ -546,6 +546,15 @@ would be asserting on them. `src/screen.rs` writes to standard output directly,
 and does nothing at all when standard output is not a terminal, which is what
 keeps a game's output comparable when it is piped into a test.
 
+This is also why colour is `set_colour(name)` and not a function that wraps a
+string. The string would have the escape sequences inside it, and a program can
+write a string to a file.
+
+What a program changes on the terminal, `RealScreen` puts back. Its `Drop`
+covers the last statement, an error, and `exit`. A signal ends the process with
+no `Drop`, so the first change also installs a handler that writes the restore
+sequence and then raises the signal again.
+
 **Neither is conditional compilation, and this is the reason.** `std::fs` in a
 WebAssembly build has no file system and no way to say so; `SystemTime::now`
 there does not fail, it panics. Either would compile cleanly, pass every native

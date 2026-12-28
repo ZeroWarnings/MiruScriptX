@@ -1970,12 +1970,41 @@ them, just as you do not have to put the terminal back after `read_key()`.
 
 `term_size()` gives `[columns, rows]`.
 
+## set_colour(name), set_background(name), and reset_colour()
+
+`set_colour` draws the text that follows in a colour. `set_background` draws a
+colour behind it. `reset_colour()` goes back to what the terminal had, for both:
+
+```
+set_colour("red")
+print("this is red")
+set_background("yellow")
+print("this is red on yellow")
+reset_colour()
+print("this is ordinary")
+```
+
+There are eight names: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
+`cyan`, and `white`. Put `bright_` in front of one for eight more, such as
+`"bright_green"`. Grey is `"bright_black"`. Any other name is an error:
+
+```
+let r = try set_colour("purple")
+print(is_error(r))   // true
+```
+
+**The colours go back by themselves when your program ends**, as the cursor
+does. That includes an error and Ctrl-C.
+
+Reset the background before you call `clear()`. Most terminals fill the empty
+screen with the background that is set at that moment.
+
 ### When your output is not a terminal
 
 Send a program's output to a file and there is no screen to draw on. `clear()`,
-`move_to()`, and the two cursor calls **do nothing** in that case, which is what
-you want: your file holds the text you printed instead of a mess of control
-characters.
+`move_to()`, the two cursor calls, and the three colour calls **do nothing** in
+that case, which is what you want: your file holds the text you printed instead
+of a mess of control characters.
 
 `term_size()` is the exception and **fails**, because there is no honest answer.
 A file is not eighty columns wide; it has no columns. Giving you a number would
@@ -2584,6 +2613,33 @@ each row as it arrives, and your eye catches the sweep down the screen.
 wherever your last character landed, which in a redrawn picture is the bottom
 right. You do not have to put it back: it returns when your program ends,
 however it ends.
+
+### Colour
+
+`set_colour("green")` colours everything that you print after it, so it cannot
+colour one character in the middle of a string. Print the picture first. Then
+go back to each thing that has a colour and draw it again on top:
+
+```
+fn draw_in(colour, x, y, what) {
+  move_to(x, y)
+  set_colour(colour)
+  print(what)
+}
+
+clear()
+print("..........\n..........\n..........")
+draw_in("green", 2, 1, "@")
+draw_in("red", 7, 2, "*")
+reset_colour()
+move_to(0, 4)
+```
+
+Call `reset_colour()` before the next picture, or the whole of it is red.
+
+In a file, each of those extra characters gets a line of its own, because
+`move_to` does nothing there. Keep that in mind if you test your game with a
+pipe.
 
 ## Speed
 

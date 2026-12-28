@@ -27,6 +27,23 @@ semantic versioning.
   outside 0 to 63 is an error, and so is a left shift that loses a bit, because
   no integer operation here wraps around. Each of the six was a syntax error
   before, so no program changes meaning. There is no `&=` or `<<=` yet.
+- **`set_colour(name)`, `set_background(name)`, and `reset_colour()`.**
+  Closes #33. Each game drew a snake, its food, and the wall in one colour.
+  There are sixteen names: eight, and the same eight with `bright_` in front.
+  **They change the terminal and do not wrap a string**, because a string with
+  the escape sequences inside it takes them into a file. A wrong name is an
+  error also when the output is a file. More names can come later, and these
+  cannot change. The terminal gets its colours back when the program ends.
+
+### Fixed
+
+- **Ctrl-C gives the terminal back.** A signal ends a program at once, so a
+  program that hid the cursor and did not read keys left the shell with no
+  cursor. `miru` now puts back the cursor and the colours first, for Ctrl-C,
+  for a `kill`, and for a window that closes.
+- **`hide_cursor()` puts no control characters in a file.** `miru` shows the
+  cursor again when a program ends. It did that also when the output was not a
+  terminal, so the file ended with an escape sequence.
 
 ## 2.1.0 (2026-08-24)
 

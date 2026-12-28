@@ -77,8 +77,8 @@ embeds the language decides for itself, and the browser playground gives
 neither.
 
 `now` and `sleep` need the host's clock, `read_key` and `key_ready` need its
-keyboard, and `clear`, `move_to`, `hide_cursor`, `show_cursor`, and `term_size`
-need a terminal, on the same terms. These are separate capabilities rather than
+keyboard, and `clear`, `move_to`, `hide_cursor`, `show_cursor`, `set_colour`,
+`set_background`, `reset_colour`, and `term_size` need a terminal, on the same terms. These are separate capabilities rather than
 more file operations, and a host can have any of them without the others: the
 playground has a clock, no file system, no keyboard, and no terminal. What is
 stable is what each gives **when the host has the thing it needs**, and that a
@@ -90,12 +90,16 @@ cannot spend it: a browser paints between turns of its event loop, so blocking
 would freeze the tab rather than pace anything. That split is stable: `now`
 working somewhere is not a promise that `sleep` does.
 
-**Where the output is not a terminal, the four drawing builtins do nothing and
-`term_size` refuses.** That difference is deliberate and stable. Nothing is the
+**Where the output is not a terminal, the seven drawing builtins do nothing
+and `term_size` refuses.** That difference is deliberate and stable. Nothing is the
 honest result of "clear the screen" when the output is a file, and it is what
 keeps a program's output free of control characters when it is redirected.
 `term_size` has a number to give back and no true one to give, so it refuses
 rather than inventing eighty columns.
+
+**The sixteen colour names are stable.** Section 8.12 of the specification lists
+them. A later 2.x can add a name. What a colour looks like is not promised,
+because the terminal decides that.
 
 **The key names `read_key` gives are stable.** Section 8.11 of the
 specification lists them. A later 2.x can add a name for a key that gives

@@ -650,12 +650,41 @@ them, just as you do not have to put the terminal back after `read_key()`.
 
 `term_size()` gives `[columns, rows]`.
 
+## set_colour(name), set_background(name), and reset_colour()
+
+`set_colour` draws the text that follows in a colour. `set_background` draws a
+colour behind it. `reset_colour()` goes back to what the terminal had, for both:
+
+```
+set_colour("red")
+print("this is red")
+set_background("yellow")
+print("this is red on yellow")
+reset_colour()
+print("this is ordinary")
+```
+
+There are eight names: `black`, `red`, `green`, `yellow`, `blue`, `magenta`,
+`cyan`, and `white`. Put `bright_` in front of one for eight more, such as
+`"bright_green"`. Grey is `"bright_black"`. Any other name is an error:
+
+```
+let r = try set_colour("purple")
+print(is_error(r))   // true
+```
+
+**The colours go back by themselves when your program ends**, as the cursor
+does. That includes an error and Ctrl-C.
+
+Reset the background before you call `clear()`. Most terminals fill the empty
+screen with the background that is set at that moment.
+
 ### When your output is not a terminal
 
 Send a program's output to a file and there is no screen to draw on. `clear()`,
-`move_to()`, and the two cursor calls **do nothing** in that case, which is what
-you want: your file holds the text you printed instead of a mess of control
-characters.
+`move_to()`, the two cursor calls, and the three colour calls **do nothing** in
+that case, which is what you want: your file holds the text you printed instead
+of a mess of control characters.
 
 `term_size()` is the exception and **fails**, because there is no honest answer.
 A file is not eighty columns wide; it has no columns. Giving you a number would

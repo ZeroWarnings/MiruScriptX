@@ -1680,15 +1680,32 @@ the one place a negative number does not count from the far end: a screen has no
 end to count from, because its size is the terminal's and can change between one
 call and the next.
 
-**The cursor returns when the program ends.** This happens for all three ways a
-program can end: the last statement, an error, and `exit`. A program does not
-have to call `show_cursor`. Section 8.11 gives the same rule for the terminal
-settings that `read_key` changes.
+**There are sixteen colours.** The names are `"black"`, `"red"`, `"green"`,
+`"yellow"`, `"blue"`, `"magenta"`, `"cyan"`, and `"white"`, and each of these
+with `bright_` in front, such as `"bright_red"`. `"bright_black"` is the grey of
+most terminals. The names are in lower case. Any other string is an error, and
+this is so also where the output is not a terminal. The person who uses the
+terminal chooses how each colour looks.
+
+A colour stays until the program sets another one or calls `reset_colour`,
+which changes the text and the background together.
+
+**The cursor and the colours return when the program ends.** This happens for
+all three ways a program can end: the last statement, an error, and `exit`. It
+also happens when Control-C or a request to stop from the system ends the
+program. A program does not have to call `show_cursor` or `reset_colour`.
+Section 8.11 gives the same rule for the terminal settings that `read_key`
+changes.
+
+The host cannot do this if the system kills the program with no notice, as
+`kill -9` does. A program that the person pauses with Control-Z has not ended,
+and the terminal keeps the colours until the program continues or ends.
 
 #### Where the output is not a terminal
 
-`clear`, `move_to`, `hide_cursor`, and `show_cursor` **do nothing** if the
-program's output is not a terminal. This happens when the output goes to a file
+`clear`, `move_to`, `hide_cursor`, `show_cursor`, `set_colour`,
+`set_background`, and `reset_colour` **do nothing** if the program's output is
+not a terminal. This happens when the output goes to a file
 or to another program. There is no screen, so there is nothing to do, and the
 program continues. The output of the program does not contain the control
 characters that a terminal needs.
@@ -1701,7 +1718,7 @@ clock: a wrong answer is worse than a refusal.
 A program that must run with its output in a file therefore must not call
 `term_size`, or must catch the error.
 
-All five give an error where the host has no terminal at all, such as the
+All eight give an error where the host has no terminal at all, such as the
 browser playground.
 
 ---

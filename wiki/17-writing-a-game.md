@@ -107,6 +107,33 @@ wherever your last character landed, which in a redrawn picture is the bottom
 right. You do not have to put it back: it returns when your program ends,
 however it ends.
 
+### Colour
+
+`set_colour("green")` colours everything that you print after it, so it cannot
+colour one character in the middle of a string. Print the picture first. Then
+go back to each thing that has a colour and draw it again on top:
+
+```
+fn draw_in(colour, x, y, what) {
+  move_to(x, y)
+  set_colour(colour)
+  print(what)
+}
+
+clear()
+print("..........\n..........\n..........")
+draw_in("green", 2, 1, "@")
+draw_in("red", 7, 2, "*")
+reset_colour()
+move_to(0, 4)
+```
+
+Call `reset_colour()` before the next picture, or the whole of it is red.
+
+In a file, each of those extra characters gets a line of its own, because
+`move_to` does nothing there. Keep that in mind if you test your game with a
+pipe.
+
 ## Speed
 
 `sleep(ms)` is what makes the difference between a game and a blur. Without it a

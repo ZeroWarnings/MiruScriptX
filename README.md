@@ -109,8 +109,8 @@ for name in people {
 - Errors you can catch as values, carrying the call path they came through
 - Minimal dependencies: rustyline at runtime, nix or windows-sys for raw-mode
   key reading, criterion for benchmarks
-- A terminal to draw on: `clear`, `move_to`, and the cursor, for programs that
-  animate rather than print
+- A terminal to draw on: `clear`, `move_to`, the cursor, and sixteen colours, for
+  programs that animate rather than print
 - A WebAssembly build and an in-browser playground, in a separate crate
 - Unit, golden, session, and end-to-end tests, benchmarks, and CI
 
