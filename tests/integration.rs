@@ -447,6 +447,16 @@ fn a_drawing_example_puts_no_control_codes_in_a_pipe() {
     );
 }
 
+/// **The end of the program puts no escape sequence in a pipe either.**
+///
+/// The host shows the cursor again when a program that hid it ends. It did
+/// that without a check, so a file got the sequence after the last line.
+#[test]
+fn hiding_the_cursor_puts_no_control_codes_in_a_pipe() {
+    let output = run_eval("-e", "hide_cursor()\nprint(\"x\")");
+    assert_eq!(output.stdout, b"x\n");
+}
+
 /// Snake takes one key per tick, and ends when the keys run out.
 ///
 /// Three arrow keys means three ticks, then the fourth read finds the end of

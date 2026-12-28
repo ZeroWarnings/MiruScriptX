@@ -9,7 +9,7 @@ _Compiled to bytecode, run on a stack virtual machine_
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-1.94%2B-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/>
   <img src="https://img.shields.io/badge/dependencies-4_(57),_1_dev-007ec6?style=for-the-badge" alt="The language declares 4 direct dependencies, two of them platform-specific, over 57 total crates, 1 of them a dev dependency"/>
-  <img src="https://img.shields.io/badge/tests-547_passing-427819?style=for-the-badge" alt="547 tests passing"/>
+  <img src="https://img.shields.io/badge/tests-548_passing-427819?style=for-the-badge" alt="548 tests passing"/>
 </p>
 
 <p align="center">
@@ -239,7 +239,7 @@ compiled to bytecode, and the bytecode runs on a stack virtual machine.
 | **Migration** | migrate.rs | 639 | Renames what version 2.0 reserves, and reports what no tool should rewrite (`miru migrate`) |
 | **CLI and REPL** | main.rs, repl.rs, keyboard.rs | 1416 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
 | **Library** | lib.rs | 1191 | Ties it together (`parse_program`, `run_source`, `disassemble_source`) |
-| **Total** | **20 files** | **19150** | Written from scratch in Rust |
+| **Total** | **20 files** | **19155** | Written from scratch in Rust |
 
 The playground is a separate crate: 800 lines of Rust binding the language to
 WebAssembly, and 1699 of hand-written HTML, CSS, and JavaScript. It is counted

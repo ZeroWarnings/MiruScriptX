@@ -46,16 +46,21 @@ impl RealScreen {
 
     /// Send an escape sequence, or do nothing where there is no terminal.
     ///
+    /// Gives whether the sequence went out. [`Drop`] undoes only what a
+    /// terminal received, because a file must not get a sequence at the end
+    /// either.
+    ///
     /// Flushed immediately. A frame that sat in a buffer until the next newline
     /// would arrive after the thing it was supposed to precede, and a cursor
     /// moved after the text it was meant to position is a scrambled screen.
-    fn escape(&mut self, sequence: &str) -> Result<(), String> {
+    fn escape(&mut self, sequence: &str) -> Result<bool, String> {
         if !platform::stdout_is_terminal() {
-            return Ok(());
+            return Ok(false);
         }
         let mut out = std::io::stdout();
         out.write_all(sequence.as_bytes())
             .and_then(|()| out.flush())
+            .map(|()| true)
             .map_err(|err| format!("cannot write to the terminal: {err}"))
     }
 }
@@ -72,7 +77,7 @@ impl miruscriptx::value::Screen for RealScreen {
         // one, because clearing does not move the cursor and a program that
         // cleared without homing would draw its next frame wherever the last
         // one left off.
-        self.escape("\x1b[2J\x1b[H")
+        self.escape("\x1b[2J\x1b[H").map(|_| ())
     }
 
     fn move_to(&mut self, column: i64, row: i64) -> Result<(), String> {
@@ -86,11 +91,11 @@ impl miruscriptx::value::Screen for RealScreen {
             ));
         }
         self.escape(&format!("\x1b[{};{}H", row + 1, column + 1))
+            .map(|_| ())
     }
 
     fn hide_cursor(&mut self) -> Result<(), String> {
-        self.escape("\x1b[?25l")?;
-        self.hidden = true;
+        self.hidden = self.escape("\x1b[?25l")?;
         Ok(())
     }
 
