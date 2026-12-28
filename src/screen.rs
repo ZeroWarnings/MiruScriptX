@@ -39,6 +39,15 @@ use std::io::Write;
 /// start those, so it does not end them.
 const RESET_COLOUR: &str = "\x1b[39;49m";
 
+/// Draws the cursor again.
+const SHOW_CURSOR: &str = "\x1b[?25h";
+
+/// What a signal handler writes: the two above, as one constant.
+///
+/// A handler cannot ask the [`RealScreen`] what it changed, so it undoes both.
+/// Each one does nothing to a terminal that did not need it.
+const RESTORE: &[u8] = b"\x1b[39;49m\x1b[?25h";
+
 /// The sequence that selects a text colour.
 ///
 /// The first eight colours and the bright eight are two separate ranges.
@@ -92,6 +101,19 @@ impl RealScreen {
             .map(|()| true)
             .map_err(|err| format!("cannot write to the terminal: {err}"))
     }
+
+    /// Send a sequence whose effect must not stay after the program.
+    ///
+    /// [`Drop`] covers each way that a program can end by itself. A signal ends
+    /// the process with no `Drop`, so the handler goes in before the sequence
+    /// goes out. A program that changes nothing gets no handler.
+    fn change(&mut self, sequence: &str) -> Result<bool, String> {
+        if platform::stdout_is_terminal() {
+            static HANDLER: std::sync::Once = std::sync::Once::new();
+            HANDLER.call_once(platform::restore_on_signal);
+        }
+        self.escape(sequence)
+    }
 }
 
 impl Default for RealScreen {
@@ -124,23 +146,23 @@ impl miruscriptx::value::Screen for RealScreen {
     }
 
     fn hide_cursor(&mut self) -> Result<(), String> {
-        self.hidden = self.escape("\x1b[?25l")?;
+        self.hidden = self.change("\x1b[?25l")?;
         Ok(())
     }
 
     fn show_cursor(&mut self) -> Result<(), String> {
-        self.escape("\x1b[?25h")?;
+        self.escape(SHOW_CURSOR)?;
         self.hidden = false;
         Ok(())
     }
 
     fn set_colour(&mut self, colour: Colour) -> Result<(), String> {
-        self.coloured = self.escape(&foreground(colour))?;
+        self.coloured = self.change(&foreground(colour))?;
         Ok(())
     }
 
     fn set_background(&mut self, colour: Colour) -> Result<(), String> {
-        self.coloured = self.escape(&background(colour))?;
+        self.coloured = self.change(&background(colour))?;
         Ok(())
     }
 
@@ -184,13 +206,64 @@ impl Drop for RealScreen {
             let _ = self.escape(RESET_COLOUR);
         }
         if self.hidden {
-            let _ = self.escape("\x1b[?25h");
+            let _ = self.escape(SHOW_CURSOR);
         }
     }
 }
 
 #[cfg(unix)]
 mod platform {
+    use nix::sys::signal::{raise, sigaction, SaFlags, SigAction, SigHandler, SigSet, Signal};
+
+    /// Put the terminal back when one of these signals ends the program.
+    ///
+    /// Ctrl-C, Ctrl-\, a `kill`, and a terminal window that closes. `SIGKILL`
+    /// is not here, because no program can do anything about it.
+    pub fn restore_on_signal() {
+        for signal in [
+            Signal::SIGINT,
+            Signal::SIGQUIT,
+            Signal::SIGTERM,
+            Signal::SIGHUP,
+        ] {
+            // `SA_RESETHAND` gives the signal its default action back before
+            // the handler runs, which is what lets the handler raise it again.
+            let action = SigAction::new(
+                SigHandler::Handler(restore),
+                SaFlags::SA_RESETHAND,
+                SigSet::empty(),
+            );
+            // SAFETY: `restore` calls only `write` and `raise`, and both are
+            // safe in a signal handler.
+            let before = unsafe { sigaction(signal, &action) };
+            // A program under `nohup` ignores SIGHUP, and must go on ignoring
+            // it. A handler here would end a program that asked to live.
+            if let Ok(before) = before {
+                if matches!(before.handler(), SigHandler::SigIgn) {
+                    // SAFETY: this puts back the action that was there.
+                    let _ = unsafe { sigaction(signal, &before) };
+                }
+            }
+        }
+    }
+
+    /// Write the sequence, then let the signal do what it does.
+    ///
+    /// **Raising it again matters.** A shell learns from the status that
+    /// Ctrl-C ended the program, and stops a script for that reason. An
+    /// ordinary exit code would let the script go on.
+    extern "C" fn restore(signal: std::ffi::c_int) {
+        // `write` directly and not through `std::io::stdout`, which takes a
+        // lock that the interrupted code can hold.
+        //
+        // SAFETY: file descriptor 1 is open for the life of the process.
+        let stdout = unsafe { std::os::fd::BorrowedFd::borrow_raw(1) };
+        let _ = nix::unistd::write(stdout, super::RESTORE);
+        if let Ok(signal) = Signal::try_from(signal) {
+            let _ = raise(signal);
+        }
+    }
+
     /// Whether standard output is a terminal.
     ///
     /// `isatty` through `nix`, which is already a dependency for raw mode, so
@@ -256,9 +329,28 @@ mod platform {
 mod platform {
     use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Console::{
-        GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, CONSOLE_SCREEN_BUFFER_INFO,
-        STD_OUTPUT_HANDLE,
+        GetConsoleMode, GetConsoleScreenBufferInfo, GetStdHandle, SetConsoleCtrlHandler,
+        CONSOLE_SCREEN_BUFFER_INFO, STD_OUTPUT_HANDLE,
     };
+
+    /// Put the terminal back when Ctrl-C or Ctrl-Break ends the program, or
+    /// when its window closes.
+    pub fn restore_on_signal() {
+        // SAFETY: `restore` is a function, so it lives as long as the process.
+        // A failure leaves the program as it was, with no handler.
+        unsafe { SetConsoleCtrlHandler(Some(restore), 1) };
+    }
+
+    /// Windows runs this on a thread of its own, so an ordinary write is safe.
+    ///
+    /// Zero says that the event is not dealt with, and the default handler,
+    /// which ends the program, comes next.
+    unsafe extern "system" fn restore(_event: u32) -> windows_sys::core::BOOL {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = out.write_all(super::RESTORE).and_then(|()| out.flush());
+        0
+    }
 
     fn stdout_handle() -> Option<HANDLE> {
         // SAFETY: `GetStdHandle` takes a constant and returns a handle or

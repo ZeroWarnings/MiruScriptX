@@ -537,6 +537,96 @@ fn the_terminal_gets_its_colours_back() {
     assert_eq!(run_on_a_terminal("print(\"plain\")"), "plain\r\n");
 }
 
+/// Send a signal to a program that hid the cursor and set a colour.
+///
+/// Gives what the terminal received, and the status. The program starts with
+/// `action` for the signal, and not with what this test inherited: a shell
+/// gives a background job an ignored SIGINT, and the answer would depend on
+/// how somebody started the tests.
+#[cfg(unix)]
+fn signal_a_drawing(
+    signal: nix::sys::signal::Signal,
+    action: nix::sys::signal::SigHandler,
+) -> (String, std::process::ExitStatus) {
+    use nix::sys::signal::{kill, sigaction, SaFlags, SigAction, SigSet};
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+
+    let action = SigAction::new(action, SaFlags::empty(), SigSet::empty());
+    let terminal = nix::pty::openpty(None, None).expect("a pseudo terminal");
+    let mut command = miru();
+    command
+        .arg("-e")
+        .arg("hide_cursor()\nset_colour(\"red\")\nprint(\"hot\")\nsleep(2000)")
+        .stdin(std::process::Stdio::null())
+        .stdout(terminal.slave);
+    // SAFETY: `sigaction` is safe between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || {
+            sigaction(signal, &action)?;
+            Ok(())
+        });
+    }
+    let mut child = command.spawn().expect("failed to launch the miru binary");
+    // The command holds a handle on the terminal, which would keep it open.
+    drop(command);
+
+    let mut seen = Vec::new();
+    let mut master = std::fs::File::from(terminal.master);
+    let mut buffer = [0u8; 1024];
+    let mut sent = false;
+    while let Ok(count) = master.read(&mut buffer) {
+        if count == 0 {
+            break;
+        }
+        seen.extend_from_slice(&buffer[..count]);
+        if !sent && seen.ends_with(b"hot\r\n") {
+            let process = nix::unistd::Pid::from_raw(child.id() as i32);
+            kill(process, signal).expect("the signal goes out");
+            sent = true;
+        }
+    }
+    let status = child.wait().expect("the program ends");
+    (String::from_utf8(seen).expect("utf-8"), status)
+}
+
+/// **A signal that ends the program gives the terminal back too.**
+///
+/// Nothing unwinds when a signal ends a process, so no `Drop` runs. The status
+/// still says that the signal ended it, because a shell stops a script on
+/// that.
+#[cfg(unix)]
+#[test]
+fn a_signal_gives_the_terminal_back() {
+    use nix::sys::signal::{SigHandler, Signal};
+    use std::os::unix::process::ExitStatusExt;
+
+    for signal in [
+        Signal::SIGINT,
+        Signal::SIGQUIT,
+        Signal::SIGTERM,
+        Signal::SIGHUP,
+    ] {
+        let (seen, status) = signal_a_drawing(signal, SigHandler::SigDfl);
+        assert_eq!(
+            seen, "\x1b[?25l\x1b[31mhot\r\n\x1b[39;49m\x1b[?25h",
+            "after {signal}"
+        );
+        assert_eq!(status.signal(), Some(signal as i32), "after {signal}");
+    }
+}
+
+/// A program that `nohup` started goes on after its terminal closes. The
+/// handler that gives the terminal back must not take that away.
+#[cfg(unix)]
+#[test]
+fn a_signal_that_is_ignored_stays_ignored() {
+    use nix::sys::signal::{SigHandler, Signal};
+
+    let (_, status) = signal_a_drawing(Signal::SIGHUP, SigHandler::SigIgn);
+    assert!(status.success(), "the program ended with {status}");
+}
+
 /// Snake takes one key per tick, and ends when the keys run out.
 ///
 /// Three arrow keys means three ticks, then the fourth read finds the end of

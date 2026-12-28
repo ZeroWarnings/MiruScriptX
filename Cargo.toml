@@ -43,11 +43,14 @@ rustyline = "18"
 # makes explicit what already compiles, and it is why `crossterm`, which does
 # the same job and brings eight or so crates of its own, was not used.
 #
+# `signal` is the one feature that rustyline does not ask for. The screen uses
+# it to give a terminal its cursor and colours back when Ctrl-C ends a program.
+#
 # The gates are `cfg(unix)` and `cfg(windows)` rather than the target_arch gate
 # above, because they say what the code actually needs. Both are false for
 # wasm32-unknown-unknown, so the playground gets neither.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["term", "poll"], default-features = false }
+nix = { version = "0.31", features = ["term", "poll", "signal"], default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
