@@ -1652,6 +1652,35 @@ fn builtins_and_their_errors() {
         ("pow(-8.0, 3.0)", "ok -512.0"),
         ("pow(-8.0, -2.0)", "ok 0.015625"),
         ("sqrt(-1)", "err sqrt of a negative number @ 1:1"),
+        // The angle is in radians. `sin(90)` is what tells the two units apart:
+        // it would be `1.0` in degrees. The results that are not exact are
+        // compared with a margin, because the last digit belongs to the host's
+        // mathematics library.
+        ("sin(0)", "ok 0.0"),
+        ("cos(0)", "ok 1.0"),
+        ("sin(pi() / 2)", "ok 1.0"),
+        ("cos(pi())", "ok -1.0"),
+        ("abs(sin(pi())) < 0.000000000001", "ok true"),
+        ("abs(sin(pi() / 6) - 0.5) < 0.000000000001", "ok true"),
+        ("abs(cos(-pi() / 3) - 0.5) < 0.000000000001", "ok true"),
+        ("abs(sin(90) - 0.893996663601) < 0.000000000001", "ok true"),
+        ("type(pi())", "ok \"float\""),
+        // An infinite angle has no sine. A `nan` that arrived is carried.
+        ("sin(float(\"inf\"))", "err sin of an infinite number @ 1:1"),
+        (
+            "cos(float(\"-inf\"))",
+            "err cos of an infinite number @ 1:1",
+        ),
+        ("str(sin(float(\"nan\")))", "ok \"nan\""),
+        (
+            "sin(\"a\")",
+            "err sin expects numbers but got a string @ 1:1",
+        ),
+        ("cos()", "err cos expects 1 argument but got 0 @ 1:1"),
+        ("pi(1)", "err pi expects 0 arguments but got 1 @ 1:1"),
+        // A name a program made before these existed still wins.
+        ("let pi = 3\npi", "ok 3"),
+        ("fn sin(x) { return x + 1 }\nsin(1)", "ok 2"),
         ("int(\"42\")", "ok 42"),
         ("int(2.9)", "ok 2"),
         ("int(7)", "ok 7"),

@@ -1119,7 +1119,7 @@ contains the import.
 
 ## 8. Builtins
 
-There are 68 builtins. A program can use each of them without an import.
+There are 71 builtins. A program can use each of them without an import.
 
 A builtin refuses a caught error, and stops the program. There are two
 exceptions: `type` and `is_error` accept one, because a program uses them to
@@ -1351,6 +1351,9 @@ of them as a value.
 | `round(n)` | 1 | The nearest integer. A half goes away from zero. Gives an `int`. |
 | `sqrt(n)` | 1 | The square root. Refuses a negative number. |
 | `pow(b, e)` | 2 | `b` to the power `e`. Gives an `int` for two integers with `e` not negative. Gives a `float` in each other condition. |
+| `pi()` | 0 | The ratio of the circumference of a circle to its diameter, as a `float`. |
+| `sin(a)` | 1 | The sine of the angle `a`, in radians. Gives a `float`. |
+| `cos(a)` | 1 | The cosine of the angle `a`, in radians. Gives a `float`. |
 | `int(v)` | 1 | A string or a number as an `int`. A float goes towards zero. |
 | `float(v)` | 1 | A string or a number as a `float`. |
 | `sum(a)` | 1 array | The numbers in the array, added. An empty array gives `0`. |

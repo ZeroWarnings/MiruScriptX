@@ -1234,7 +1234,7 @@ impl Vm {
         // program never dealt with into a line of output that looks
         // deliberate.
         //
-        // Checking here covers fifty-seven at once: every builtin that arrives
+        // Checking here covers sixty-seven at once: every builtin that arrives
         // as a `Value::Builtin`, which is the plain ones, the system ones, and
         // the ambient ones.
         // It does not cover the four higher-order builtins, because those

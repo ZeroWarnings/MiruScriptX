@@ -58,6 +58,9 @@ pub fn register(globals: &mut Globals) {
     define(globals, "round", round);
     define(globals, "sqrt", sqrt);
     define(globals, "pow", pow);
+    define(globals, "pi", pi);
+    define(globals, "sin", sin);
+    define(globals, "cos", cos);
     define(globals, "sum", sum);
     define(globals, "product", product);
     define(globals, "int", int);
@@ -1460,6 +1463,43 @@ fn pow(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
     }
 }
 
+/// `pi()` returns the float nearest to the ratio of a circle's circumference to
+/// its diameter.
+///
+/// A builtin with no arguments because the language has no constants. `now()`
+/// and `term_size()` have the same shape.
+fn pi(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
+    check_arity("pi", &args, 0)?;
+    Ok(Value::Float(std::f64::consts::PI))
+}
+
+/// Shared implementation of `sin` and `cos`. The angle is in **radians**.
+///
+/// The unit cannot change: a later 2.x can add a builtin and cannot change what
+/// one does. Radians leave room for a converter from degrees. Degrees would
+/// leave no name for the radian form.
+///
+/// An infinite angle has no sine, so it refuses rather than answering `nan`,
+/// as `mod` and `pow` do. A `nan` that arrives in the argument is carried.
+fn circular(name: &str, args: Vec<Value>, apply: fn(f64) -> f64) -> Result<Value, String> {
+    check_arity(name, &args, 1)?;
+    let angle = number_arg(name, &args[0])?;
+    if angle.is_infinite() {
+        return Err(format!("{name} of an infinite number"));
+    }
+    Ok(Value::Float(apply(angle)))
+}
+
+/// `sin(angle)` returns the sine of an angle in radians, always as a float.
+fn sin(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
+    circular("sin", args, f64::sin)
+}
+
+/// `cos(angle)` returns the cosine of an angle in radians, always as a float.
+fn cos(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
+    circular("cos", args, f64::cos)
+}
+
 /// `int(x)` converts a float (truncating toward zero) or a numeric string to an
 /// integer; an integer is returned unchanged.
 fn int(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
@@ -1860,14 +1900,14 @@ impl Args {
     ///
     /// This is the last per-element heap allocation left in the engine, and it
     /// only happens when a *builtin* is the callback, as in `map(xs, abs)`.
-    /// Removing it means changing [`BuiltinFn`] for the forty-eight builtins
+    /// Removing it means changing [`BuiltinFn`] for the fifty-one builtins
     /// registered with `define`, several of which move values out of the vector
     /// they are handed, which is a larger change than it looks and is left for
     /// later.
     ///
-    /// Forty-eight is the count of `define` calls, not the count of builtins.
+    /// Fifty-one is the count of `define` calls, not the count of builtins.
     /// The two were the same figure until 1.1 and are not any more: there are
-    /// sixty-eight builtins, of which four take a `SystemFn`, twelve take an
+    /// seventy-one builtins, of which four take a `SystemFn`, twelve take an
     /// `AmbientFn`, and four take a `HostFn`, and none of those twenty would
     /// be touched by such a change.
     pub fn into_vec(self) -> Vec<Value> {
@@ -3072,8 +3112,8 @@ mod count {
         }
 
         assert_eq!(
-            plain, 48,
-            "{plain} builtins take a BuiltinFn, not 48. Quoted by `Args::into_vec` \
+            plain, 51,
+            "{plain} builtins take a BuiltinFn, not 51. Quoted by `Args::into_vec` \
              above and by the trampoline section of docs/architecture.md."
         );
         assert_eq!(
@@ -3083,8 +3123,8 @@ mod count {
         );
         assert_eq!(
             plain + system + ambient,
-            64,
-            "{} builtins reach `call_native`, not 64. Quoted by the caught-error \
+            67,
+            "{} builtins reach `call_native`, not 67. Quoted by the caught-error \
              guard in `Vm::call_native`.",
             plain + system + ambient
         );
@@ -3104,7 +3144,7 @@ mod count {
 /// Every builtin, in registration order. Pinned so the count cannot drift and
 /// so the specification has one list to be generated from rather than a second
 /// hand-written one that can disagree.
-pub const BUILTIN_NAMES: [&str; 68] = [
+pub const BUILTIN_NAMES: [&str; 71] = [
     "print",
     "eprint",
     "exit",
@@ -3148,6 +3188,9 @@ pub const BUILTIN_NAMES: [&str; 68] = [
     "round",
     "sqrt",
     "pow",
+    "pi",
+    "sin",
+    "cos",
     "sum",
     "product",
     "int",
