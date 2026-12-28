@@ -145,6 +145,12 @@ pub enum TokenKind {
     Bang,          // !
     And,           // &&
     Or,            // ||
+    Ampersand,     // &
+    Pipe,          // |
+    Caret,         // ^
+    Tilde,         // ~
+    ShiftLeft,     // <<
+    ShiftRight,    // >>
 
     // Delimiters.
     LParen,   // (
@@ -230,6 +236,12 @@ impl TokenKind {
             TokenKind::Bang => "'!'".to_string(),
             TokenKind::And => "'&&'".to_string(),
             TokenKind::Or => "'||'".to_string(),
+            TokenKind::Ampersand => "'&'".to_string(),
+            TokenKind::Pipe => "'|'".to_string(),
+            TokenKind::Caret => "'^'".to_string(),
+            TokenKind::Tilde => "'~'".to_string(),
+            TokenKind::ShiftLeft => "'<<'".to_string(),
+            TokenKind::ShiftRight => "'>>'".to_string(),
             TokenKind::LParen => "'('".to_string(),
             TokenKind::RParen => "')'".to_string(),
             TokenKind::LBrace => "'{'".to_string(),

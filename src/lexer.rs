@@ -347,9 +347,14 @@ impl Lexer {
                     TokenKind::Bang
                 }
             }
+            // `<<` and `>>` were two comparisons in a row, which no program
+            // could parse, and `&`, `|`, `^` and `~` were errors in this lexer.
+            // So none of them changes a program that ever ran.
             '<' => {
                 if self.match_char('=') {
                     TokenKind::LtEq
+                } else if self.match_char('<') {
+                    TokenKind::ShiftLeft
                 } else {
                     TokenKind::Lt
                 }
@@ -357,6 +362,8 @@ impl Lexer {
             '>' => {
                 if self.match_char('=') {
                     TokenKind::GtEq
+                } else if self.match_char('>') {
+                    TokenKind::ShiftRight
                 } else {
                     TokenKind::Gt
                 }
@@ -365,24 +372,18 @@ impl Lexer {
                 if self.match_char('&') {
                     TokenKind::And
                 } else {
-                    return Err(MiruError::with_column(
-                        line,
-                        column,
-                        "unexpected '&' (did you mean '&&'?)",
-                    ));
+                    TokenKind::Ampersand
                 }
             }
             '|' => {
                 if self.match_char('|') {
                     TokenKind::Or
                 } else {
-                    return Err(MiruError::with_column(
-                        line,
-                        column,
-                        "unexpected '|' (did you mean '||'?)",
-                    ));
+                    TokenKind::Pipe
                 }
             }
+            '^' => TokenKind::Caret,
+            '~' => TokenKind::Tilde,
             other => {
                 return Err(MiruError::with_column(
                     line,

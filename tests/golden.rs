@@ -172,8 +172,8 @@ fn syntax_errors_render_with_a_caret() {
             "error (line 1, column 1): unterminated string literal\n    \"unterminated\n    ^",
         ),
         (
-            "1 & 2",
-            "error (line 1, column 3): unexpected '&' (did you mean '&&'?)\n    1 & 2\n      ^",
+            "1 & ",
+            "error (line 1, column 5): expected an expression but found end of input\n    1 & \n        ^",
         ),
         // The caret sits at the start of the number rather than at the
         // separator, which is where every other error about a number sits. One
@@ -393,6 +393,106 @@ fn arithmetic_and_numeric_promotion() {
         ("-5 + 3", "ok -2"),
         ("- -8", "ok 8"),
         ("-(2 + 3)", "ok -5"),
+    ]);
+}
+
+#[test]
+fn bitwise_operators_work_on_the_bits_of_an_integer() {
+    check_all(&[
+        ("12 & 10", "ok 8"),
+        ("12 | 10", "ok 14"),
+        ("12 ^ 10", "ok 6"),
+        ("~0", "ok -1"),
+        ("~5", "ok -6"),
+        ("~~5", "ok 5"),
+        ("1 << 4", "ok 16"),
+        ("-16 >> 2", "ok -4"),
+        ("-1 >> 63", "ok -1"),
+        // Setting a bit that is already set changes nothing. That is the
+        // difference from `+`, which would carry into the next bit.
+        ("let bits = 5\nbits | 4", "ok 5"),
+        // Through names, so that the operands reach the virtual machine and
+        // are not folded by the compiler.
+        (
+            "let a = 12\nlet b = 10\n[a & b, a | b, a ^ b, ~a]",
+            "ok [8, 14, 6, -13]",
+        ),
+        ("let a = -16\nlet n = 2\n[a << n, a >> n]", "ok [-64, -4]"),
+    ]);
+}
+
+#[test]
+fn bitwise_operators_bind_above_the_comparisons_and_below_the_arithmetic() {
+    check_all(&[
+        // `6 & (1 == 0)` would refuse a bool.
+        ("6 & 1 == 0", "ok true"),
+        ("0 == 6 & 1", "ok true"),
+        ("1 | 2 < 4", "ok true"),
+        ("8 >> 1 > 3 && 1 ^ 1 == 0", "ok true"),
+        // Among themselves: a shift, then `&`, then `^`, then `|`. Each of
+        // these gives another number with its two operators the other way round.
+        ("6 ^ 3 & 2", "ok 4"),
+        ("1 | 3 ^ 1", "ok 3"),
+        ("6 & 1 << 2", "ok 4"),
+        ("1 << 2 + 1", "ok 8"),
+        ("1 << 2 * 2", "ok 16"),
+        // Left to right, and a prefix operator takes its operand first.
+        ("64 >> 2 >> 1", "ok 8"),
+        ("~1 & 3", "ok 2"),
+        ("-1 >> 1", "ok -1"),
+    ]);
+}
+
+#[test]
+fn bitwise_operators_refuse_what_has_no_bits() {
+    check_all(&[
+        (
+            "1.5 & 1",
+            "err cannot take the bitwise and of a float and a int @ 1:5",
+        ),
+        // A float with no fraction is still a float.
+        (
+            "1 | 2.0",
+            "err cannot take the bitwise or of a int and a float @ 1:3",
+        ),
+        (
+            "\"a\" ^ 1",
+            "err cannot take the bitwise xor of a string and a int @ 1:5",
+        ),
+        ("~1.5", "err cannot take the bitwise not of a float @ 1:1"),
+        ("1.0 << 1", "err cannot shift a float by a int @ 1:5"),
+        ("1 >> 1.0", "err cannot shift a int by a float @ 1:3"),
+        // One character short of the logical operator. The lexer used to ask
+        // this question and cannot any more.
+        (
+            "true & false",
+            "err cannot take the bitwise and of a bool and a bool (did you mean '&&'?) @ 1:6",
+        ),
+        (
+            "true | false",
+            "err cannot take the bitwise or of a bool and a bool (did you mean '||'?) @ 1:6",
+        ),
+        (
+            "1 << 64",
+            "err shift width must be from 0 to 63 but got 64 @ 1:3",
+        ),
+        (
+            "1 >> -1",
+            "err shift width must be from 0 to 63 but got -1 @ 1:3",
+        ),
+        ("1 << 63", "err integer overflow in left shift @ 1:3"),
+        (
+            "let n = 63\nlet r = try 1 << n\nr.message",
+            "ok \"integer overflow in left shift\"",
+        ),
+        (
+            "(try 1 / 0) & 1",
+            "err unhandled error: division by zero @ 1:13",
+        ),
+        (
+            "let a = 1\na &= 1",
+            "err expected an expression but found '=' @ 2:4",
+        ),
     ]);
 }
 

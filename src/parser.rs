@@ -966,8 +966,15 @@ impl Parser {
             TokenKind::And => Some(2),
             TokenKind::Eq | TokenKind::NotEq => Some(3),
             TokenKind::Lt | TokenKind::Gt | TokenKind::LtEq | TokenKind::GtEq => Some(4),
-            TokenKind::Plus | TokenKind::Minus => Some(5),
-            TokenKind::Star | TokenKind::Slash | TokenKind::Percent => Some(6),
+            // Above the comparisons, so `a & mask == 0` asks about the masked
+            // value. C puts them below, and every language that copied C kept
+            // the mistake.
+            TokenKind::Pipe => Some(5),
+            TokenKind::Caret => Some(6),
+            TokenKind::Ampersand => Some(7),
+            TokenKind::ShiftLeft | TokenKind::ShiftRight => Some(8),
+            TokenKind::Plus | TokenKind::Minus => Some(9),
+            TokenKind::Star | TokenKind::Slash | TokenKind::Percent => Some(10),
             _ => None,
         }
     }
@@ -999,6 +1006,11 @@ impl Parser {
                     TokenKind::Star => BinaryOp::Multiply,
                     TokenKind::Slash => BinaryOp::Divide,
                     TokenKind::Percent => BinaryOp::Modulo,
+                    TokenKind::Ampersand => BinaryOp::BitAnd,
+                    TokenKind::Pipe => BinaryOp::BitOr,
+                    TokenKind::Caret => BinaryOp::BitXor,
+                    TokenKind::ShiftLeft => BinaryOp::ShiftLeft,
+                    TokenKind::ShiftRight => BinaryOp::ShiftRight,
                     _ => unreachable!("make_infix called with a non-operator token"),
                 };
                 ExprKind::Binary {
@@ -1013,7 +1025,7 @@ impl Parser {
 
     /// Every expression passes through here on its way down to `primary`, so
     /// one count covers a nested array, a nested map, a parenthesised group, a
-    /// call argument, and an index, as well as the `-` and `!` chains that call
+    /// call argument, and an index, as well as the `-`, `!` and `~` chains that call
     /// this function directly.
     fn unary(&mut self) -> Result<Expr, MiruError> {
         let (line, column) = (self.peek().line, self.peek().column);
@@ -1043,6 +1055,18 @@ impl Parser {
                 Ok(Expr::new(
                     ExprKind::Unary {
                         op: UnaryOp::Not,
+                        operand: Box::new(operand),
+                    },
+                    op.line,
+                    op.column,
+                ))
+            }
+            TokenKind::Tilde => {
+                let op = self.advance();
+                let operand = self.unary()?;
+                Ok(Expr::new(
+                    ExprKind::Unary {
+                        op: UnaryOp::BitNot,
                         operand: Box::new(operand),
                     },
                     op.line,

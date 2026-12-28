@@ -861,6 +861,36 @@ mod tests {
     }
 
     #[test]
+    fn every_pair_of_operators_survives_a_reprint() {
+        // The parser and this file each hold a table of precedence. This finds
+        // a difference between the two: a pair they disagree about reprints
+        // without parentheses it needed, and parses back as another tree.
+        let operators = [
+            "||", "&&", "==", "!=", "<", ">", "<=", ">=", "|", "^", "&", "<<", ">>", "+", "-", "*",
+            "/", "%",
+        ];
+        for first in operators {
+            for second in operators {
+                for source in [
+                    format!("a {first} b {second} c"),
+                    format!("(a {first} b) {second} c"),
+                    format!("a {first} (b {second} c)"),
+                    format!("~(a {first} ~b) {second} -c"),
+                ] {
+                    let formatted = fmt(&source);
+                    assert_eq!(
+                        program(&formatted),
+                        program(&source),
+                        "`{source}` reprinted as `{formatted}`"
+                    );
+                }
+            }
+        }
+        assert_eq!(fmt("(a & b) == 0"), "a & b == 0\n");
+        assert_eq!(fmt("a & (b == 0)"), "a & (b == 0)\n");
+    }
+
+    #[test]
     fn reattaches_a_leading_comment() {
         // "let y = 2" is on line 3 because of the blank second line.
         let stmts = program("let x = 1\n\nlet y = 2");
