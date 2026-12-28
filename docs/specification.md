@@ -263,6 +263,7 @@ at the quotation mark.
 +=  -=  *=  /=  %=
 ==  !=  <   >   <=  >=
 &&  ||  !
+&   |   ^   ~   <<  >>
 =   .   ,   :   ;
 (   )   [   ]   {   }
 ```
@@ -323,7 +324,7 @@ block     = "{" { statement } "}"
 expression = try | binary
 try        = "try" expression
 binary     = unary { operator unary }
-unary      = ( "-" | "!" ) unary | postfix
+unary      = ( "-" | "!" | "~" ) unary | postfix
 postfix    = primary { call | index | field }
 call       = "(" [ arguments ] ")"
 arguments  = expression { "," expression }
@@ -349,15 +350,22 @@ strongly. All binary operators are left-associative.
 
 | Precedence | Operators | Associativity |
 | ---------- | --------- | ------------- |
-| 7 (strongest) | `f(x)`  `a[i]`  `a.b` | Left |
-| 6 | `-x`  `!x` | Right |
-| 5 | `*`  `/`  `%` | Left |
-| 4 | `+`  `-` | Left |
+| 11 (strongest) | `f(x)`  `a[i]`  `a.b` | Left |
+| 10 | `-x`  `!x`  `~x` | Right |
+| 9 | `*`  `/`  `%` | Left |
+| 8 | `+`  `-` | Left |
+| 7 | `<<`  `>>` | Left |
+| 6 | `&` | Left |
+| 5 | `^` | Left |
+| 4 | `\|` | Left |
 | 3 | `<`  `>`  `<=`  `>=` | Left |
 | 2 | `==`  `!=` | Left |
 | 1 | `&&` | Left |
 | 0 | `\|\|` | Left |
 | Weakest | `try` | None |
+
+The bitwise operators bind more strongly than the comparisons. `a & b == 0` is
+`(a & b) == 0`. This is different from C.
 
 `try` binds less strongly than every operator. `try a / b` applies `try` to the
 division. Use parentheses to make `try` apply to less: `(try a) / b`.
@@ -536,6 +544,45 @@ A program can hold these values. The rules for them are:
 - `int`, `floor`, `ceil`, and `round` on a float too large for an integer give
   the error `integer overflow in <name>`. `int(float("1e300"))` is an error, not
   the largest integer.
+
+### 5.2.2 Bitwise operators
+
+These operators work on the bits of an integer. An integer has 64 bits, in
+two's complement form.
+
+| Operator | Result |
+| -------- | ------ |
+| `a & b` | A bit is 1 if it is 1 in `a` and in `b`. |
+| `a \| b` | A bit is 1 if it is 1 in `a`, in `b`, or in both. |
+| `a ^ b` | A bit is 1 if it is 1 in only one of `a` and `b`. |
+| `~a` | Each bit of `a`, inverted. |
+| `a << n` | The bits of `a`, moved `n` places to the left. |
+| `a >> n` | The bits of `a`, moved `n` places to the right. |
+
+**Each operand must be an integer.** A float is an error, also when it has no
+fraction. A `bool` is an error: use `&&`, `||`, and `!`.
+
+**`>>` keeps the sign.** It copies the sign bit into the empty places, so
+`-8 >> 1` is `-4` and `-1 >> 63` is `-1`.
+
+**The width `n` must be from 0 to 63.** Another width gives the error
+`shift width must be from 0 to 63 but got <n>`.
+
+**`<<` gives an error if the result does not fit.** `a << n` is `a` multiplied
+by 2 to the power `n`. Section 5.2 says that an integer operation never wraps
+around, and this rule is the same rule. `1 << 63` gives the error `integer
+overflow in left shift`. To discard the high bits, remove them with `&` before
+the shift.
+
+```
+print(12 & 10, 12 | 10, 12 ^ 10)   // 8 14 6
+print(~5)                          // -6
+print(1 << 4, -8 >> 1)             // 16 -4
+print(1 << 64)                     // Error: shift width must be from 0 to 63 but got 64
+```
+
+There is no compound assignment for a bitwise operator. `a &= b` is a syntax
+error.
 
 ### 5.3 Truth
 
@@ -1678,6 +1725,7 @@ limit below was reached by a test program.
 | Nesting in the source text | 1000 | `the program is nested too deeply` |
 | Length of one expression | 10000 | `the expression is too long` |
 | Hexadecimal digits in `\u{...}` | 6 | `escape sequence '\u{...}' takes at most 6 hexadecimal digits` |
+| Shift width | 0 to 63 | `shift width must be from 0 to 63 but got <n>` |
 | Exit code | 0 to 255 | `exit code must be from 0 to 255 but got <n>` |
 
 The value stack has no limit. Only the call depth stops recursion.

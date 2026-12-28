@@ -19,6 +19,14 @@ semantic versioning.
   degrees later. Degrees could never gain a radian form, because the name would
   be spent. The result is always a float. An infinite angle is refused rather
   than answered with `nan`, as `mod` and `pow` do.
+- **The bitwise operators: `&`, `|`, `^`, `<<`, `>>`, and the prefix `~`.**
+  Closes #40. Packing flags into an integer had to be written with `+`, which
+  gives the same answer as `|` only while the bits do not overlap. They take
+  integers only. **They bind above the comparisons**, so `a & mask == 0` means
+  what it looks like, which is not so in C. `>>` keeps the sign. A shift width
+  outside 0 to 63 is an error, and so is a left shift that loses a bit, because
+  no integer operation here wraps around. Each of the six was a syntax error
+  before, so no program changes meaning. There is no `&=` or `<<=` yet.
 
 ## 2.1.0 (2026-08-24)
 
