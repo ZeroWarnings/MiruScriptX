@@ -7,6 +7,7 @@
 _Compiled to bytecode, run on a stack virtual machine_
 
 <p align="center">
+  <a href="https://github.com/stiven-gjekaj/miruscriptx/releases"><img src="https://img.shields.io/github/downloads/stiven-gjekaj/miruscriptx/total?style=for-the-badge&label=downloads&labelColor=555555&color=007ec6&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Rust-1.94%2B-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/>
   <img src="https://img.shields.io/badge/dependencies-4_(57),_1_dev-007ec6?style=for-the-badge" alt="The language declares 4 direct dependencies, two of them platform-specific, over 57 total crates, 1 of them a dev dependency"/>
   <img src="https://img.shields.io/badge/tests-556_passing-427819?style=for-the-badge" alt="556 tests passing"/>
