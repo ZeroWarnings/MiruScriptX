@@ -244,7 +244,7 @@ function buildCards() {
 
   const wiki = document.createElement("a");
   wiki.className = "card card-wiki";
-  wiki.href = "https://github.com/stiven-gjekaj/miruscriptx/tree/main/wiki";
+  wiki.href = "https://github.com/ZeroWarnings/miruscriptx/tree/main/wiki";
   wiki.innerHTML =
     '<span class="card-tag">Keep going</span>' +
     '<span class="card-name">The wiki teaches the rest</span>' +

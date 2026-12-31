@@ -7,7 +7,7 @@
   "license": "MPL-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/stiven-gjekaj/miruscriptx"
+    "url": "https://github.com/ZeroWarnings/miruscriptx"
   },
   "engines": {
     "vscode": "^1.75.0"

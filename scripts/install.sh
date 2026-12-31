@@ -2,7 +2,7 @@
 # Installs the `miru` binary from the latest GitHub release.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/stiven-gjekaj/miruscriptx/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ZeroWarnings/miruscriptx/main/scripts/install.sh | sh
 #
 # Or, for a specific version:
 #   ... | sh -s -- v1.0.0
@@ -14,7 +14,7 @@
 
 set -eu
 
-REPO="stiven-gjekaj/miruscriptx"
+REPO="ZeroWarnings/miruscriptx"
 INSTALL_DIR="${MIRU_INSTALL_DIR:-$HOME/.local/bin}"
 
 fail() {
