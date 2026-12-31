@@ -4,6 +4,9 @@
 
 # Contributing to MiruScriptX
 
+Read the [rules of the ZeroWarnings organization](https://github.com/ZeroWarnings/.github/blob/main/CONTRIBUTING.md) first.
+They apply to this repository too.
+
 Thanks for your interest in MiruScriptX, a small, general-purpose scripting
 language written in Rust. Contributions of all kinds are welcome: bug reports,
 documentation fixes, new examples, and language features.
