@@ -134,7 +134,7 @@ error (./bad.miru, line 1, column 11): undefined variable 'rate'
 
 ## In the playground
 
-The browser [playground](https://stiven-gjekaj.github.io/MiruScriptX/) has no
+The browser [playground](https://zerowarnings.github.io/MiruScriptX/) has no
 file system, so `import` there reports that the program was not loaded from a
 file. Everything else in this lesson behaves the same in both places.
 

@@ -18,7 +18,7 @@ Need help with MiruScriptX? Here is where to look.
 ## Ask a question or report a problem
 
 - Search the existing
-  [issues](https://github.com/stiven-gjekaj/miruscriptx/issues) first, in case
+  [issues](https://github.com/ZeroWarnings/miruscriptx/issues) first, in case
   someone has already asked.
 - If you found a bug, open a bug report.
 - If you want a feature, open a feature request.

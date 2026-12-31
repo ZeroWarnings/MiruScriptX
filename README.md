@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="https://raw.githubusercontent.com/stiven-gjekaj/miruscriptx/main/assets/Miru.png" alt="MiruScriptX" width="300">
+<img src="https://raw.githubusercontent.com/ZeroWarnings/miruscriptx/main/assets/Miru.png" alt="MiruScriptX" width="300">
 
 ### A complete, general-purpose scripting language, written from scratch in Rust
 
 _Compiled to bytecode, run on a stack virtual machine_
 
 <p align="center">
-  <a href="https://github.com/stiven-gjekaj/miruscriptx/releases"><img src="https://img.shields.io/github/downloads/stiven-gjekaj/miruscriptx/total?style=for-the-badge&label=downloads&labelColor=555555&color=007ec6&logo=github&logoColor=white" alt="Downloads"/></a>
+  <a href="https://github.com/ZeroWarnings/miruscriptx/releases"><img src="https://img.shields.io/github/downloads/ZeroWarnings/miruscriptx/total?style=for-the-badge&label=downloads&labelColor=555555&color=007ec6&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Rust-1.94%2B-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/>
   <img src="https://img.shields.io/badge/dependencies-4_(57),_1_dev-007ec6?style=for-the-badge" alt="The language declares 4 direct dependencies, two of them platform-specific, over 57 total crates, 1 of them a dev dependency"/>
   <img src="https://img.shields.io/badge/tests-556_passing-427819?style=for-the-badge" alt="556 tests passing"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/stiven-gjekaj/miruscriptx/actions/workflows/ci.yml"><img src="https://github.com/stiven-gjekaj/miruscriptx/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
+  <a href="https://github.com/ZeroWarnings/miruscriptx/actions/workflows/ci.yml"><img src="https://github.com/ZeroWarnings/miruscriptx/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://crates.io/crates/miruscriptx"><img src="https://img.shields.io/crates/v/miruscriptx?style=flat-square&color=blue" alt="The latest version on crates.io"/></a>
-  <a href="https://github.com/stiven-gjekaj/miruscriptx/releases/latest"><img src="https://img.shields.io/github/v/release/stiven-gjekaj/miruscriptx?style=flat-square&color=blue&label=release" alt="The latest GitHub release"/></a>
+  <a href="https://github.com/ZeroWarnings/miruscriptx/releases/latest"><img src="https://img.shields.io/github/v/release/ZeroWarnings/miruscriptx?style=flat-square&color=blue&label=release" alt="The latest GitHub release"/></a>
   <img src="https://img.shields.io/badge/license-mpl--2.0-green?style=flat-square" alt="MPL-2.0 License"/>
 </p>
 
 <p align="center">
-  <a href="https://stiven-gjekaj.github.io/MiruScriptX/"><b>Try it in your browser</b></a> |
+  <a href="https://zerowarnings.github.io/MiruScriptX/"><b>Try it in your browser</b></a> |
   <a href="#quick-start"><b>Quick Start</b></a> |
   <a href="#features"><b>Features</b></a> |
   <a href="#examples"><b>Examples</b></a> |
@@ -127,7 +127,7 @@ Install the latest release. The script checks the download against the
 published checksum and refuses if it does not match:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/stiven-gjekaj/miruscriptx/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ZeroWarnings/miruscriptx/main/scripts/install.sh | sh
 ```
 
 Prebuilt binaries cover Linux and macOS on x86-64 and arm64, and Windows on

@@ -22,7 +22,7 @@ agree on the approach before you spend time on a pull request.
 
 You need a recent stable Rust toolchain (via rustup). Then:
 
-    git clone https://github.com/stiven-gjekaj/miruscriptx
+    git clone https://github.com/ZeroWarnings/miruscriptx
     cd miruscriptx
     cargo build
 

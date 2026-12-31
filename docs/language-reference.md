@@ -2215,7 +2215,7 @@ error (./bad.miru, line 1, column 11): undefined variable 'rate'
 
 ## In the playground
 
-The browser [playground](https://stiven-gjekaj.github.io/MiruScriptX/) has no
+The browser [playground](https://zerowarnings.github.io/MiruScriptX/) has no
 file system, so `import` there reports that the program was not loaded from a
 file. Everything else in this lesson behaves the same in both places.
 
@@ -2766,7 +2766,7 @@ You now know all of MiruScriptX 2.0. Here is where to go from here.
 
 ## Try it without installing anything
 
-The [playground](https://stiven-gjekaj.github.io/MiruScriptX/) runs MiruScriptX
+The [playground](https://zerowarnings.github.io/MiruScriptX/) runs MiruScriptX
 in your browser. It is the same lexer, compiler, and virtual machine as the
 `miru` command, built to WebAssembly, so anything that works there works on your
 machine and the other way round. It has the example programs ready to load, a
