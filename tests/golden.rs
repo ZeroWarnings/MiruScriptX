@@ -1200,6 +1200,11 @@ fn comparing_walks_a_shared_value_one_time() {
             "let s = [1]\nlet t = [1]\nlet u = [2]\n[[s, s] == [t, u], [s, s] == [t, t], [s, t] == [t, s]]",
             "ok [false, true, true]",
         ),
+        // At each level, only one of the two sides is shared.
+        (
+            "let a = [1]\nlet b = [[1], [1]]\nfor i in range(0, 30) { a = [[a, a], [a, a]]; b = [[b, b], [b, b]] }\n[a, a] == b",
+            "ok true",
+        ),
         // A value that contains itself still has no answer.
         (
             "let a = []\npush(a, a)\npush(a, a)\nlet b = []\npush(b, b)\npush(b, b)\na == b",

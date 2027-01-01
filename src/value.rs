@@ -949,8 +949,8 @@ impl Value {
     }
 
     /// `known` holds the addresses of the pairs found equal so far. It exists
-    /// only when two shared containers were compared, so that the ordinary
-    /// comparison does not pay for it.
+    /// only when a shared container inside the value was compared, so that the
+    /// ordinary comparison does not pay for it.
     fn equals_within(
         &self,
         other: &Value,
@@ -965,15 +965,19 @@ impl Value {
             (Value::Map(a), Value::Map(b)) if Rc::ptr_eq(a, b) => return Ok(true),
             _ => {}
         }
-        // A pair can come up twice only if something else holds both sides.
+        // A pair can come up twice if something else holds either side. One
+        // side is enough: the two values can share at different levels, so that
+        // no pair has two shared sides. The first pair of all cannot come up
+        // again, and most comparisons have only that one.
+        let inner = depth < Value::MAX_DEPTH;
         let pair = match (self, other) {
             (Value::Array(a), Value::Array(b))
-                if Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1 =>
+                if inner && (Rc::strong_count(a) > 1 || Rc::strong_count(b) > 1) =>
             {
                 Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
             }
             (Value::Map(a), Value::Map(b))
-                if Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1 =>
+                if inner && (Rc::strong_count(a) > 1 || Rc::strong_count(b) > 1) =>
             {
                 Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
             }
@@ -1006,7 +1010,7 @@ impl Value {
                         return Ok(false);
                     }
                 }
-                remember(pair, known);
+                remember(pair, a.len(), a.iter(), known);
                 Ok(true)
             }
             (Value::Closure(a), Value::Closure(b)) => Ok(Rc::ptr_eq(a, b)),
@@ -1024,7 +1028,7 @@ impl Value {
                         _ => return Ok(false),
                     }
                 }
-                remember(pair, known);
+                remember(pair, a.len(), a.values(), known);
                 Ok(true)
             }
             _ => Ok(false),
@@ -1033,8 +1037,18 @@ impl Value {
 }
 
 /// Add a pair of containers that were found equal. See [`Value::equals`].
-fn remember(pair: Option<(usize, usize)>, known: &mut Option<HashSet<(usize, usize)>>) {
-    if let Some(pair) = pair {
+///
+/// A short one that holds no container is left out. To walk it again costs less
+/// than to remember it, and the walk cannot double there.
+fn remember<'a>(
+    pair: Option<(usize, usize)>,
+    len: usize,
+    mut items: impl Iterator<Item = &'a Value>,
+    known: &mut Option<HashSet<(usize, usize)>>,
+) {
+    const SHORT: usize = 16;
+    let Some(pair) = pair else { return };
+    if len > SHORT || items.any(|item| matches!(item, Value::Array(_) | Value::Map(_))) {
         known.get_or_insert_with(HashSet::new).insert(pair);
     }
 }
