@@ -604,9 +604,9 @@ it than to have your loop quietly run flat out. `sleep(0)` is fine, because that
 same subtraction reaches zero honestly.
 
 **The browser playground cannot do this**, and it is the one thing there that
-has a clock and still refuses. A page draws between one piece of work and the
-next, so a page that waited would stop drawing: your program would freeze the
-tab and then show its last picture, rather than animating. `try` catches it:
+has a clock and still refuses. The page shows what your program prints when the
+program ends, so a program that waited would show nothing for the whole time and
+then its last picture, rather than animating. `try` catches it:
 
 ```
 let waited = try sleep(50)

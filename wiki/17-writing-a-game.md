@@ -206,10 +206,9 @@ show_cursor()
 
 ## Three things that will catch you
 
-**Your game will not run in the playground.** A page cannot pause: it draws
-between one piece of work and the next, so a program that waited would freeze
-the tab instead of animating. `sleep`, `key_ready`, and `clear` all refuse
-there. Games are for a terminal.
+**Your game will not run in the playground.** The page shows what a program
+prints when the program ends, so a game would show its last picture and none
+before it. `sleep`, `key_ready`, and `clear` all refuse there. Games are for a terminal.
 
 **Do not call `term_size()` in a game you want to test.** It fails when the
 output is not a screen, which is exactly the situation when you pipe a program's

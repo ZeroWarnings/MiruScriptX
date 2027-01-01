@@ -742,6 +742,15 @@ further: a chain of operators, an index chain, and a field chain each cleared
 every depth a real program plausibly reaches. For scale, the deepest nesting in
 this project's own examples is four.
 
+The shadow stack is not the only stack in a browser. The calls themselves use
+one that belongs to the browser, and no linker flag reaches it. The playground
+runs a program in a worker, and in Chrome a worker has less of it than a page
+has. Measured there, 430 function literals inside each other still run, and 770
+pairs of brackets. A sum of 9990 terms runs, and is too large for the formatter.
+Past that the browser throws an error, and the module cannot be trusted after
+it. So the page ends that worker, says that the program is too large, and starts
+another one.
+
 The catch, and it is a real one: **an embedder calling the library gets its own
 thread's stack.** `run_source` does not spawn, because it cannot on wasm, so a
 caller on a default 2 MiB thread does not have room for a limit of 1000. Section

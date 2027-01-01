@@ -86,8 +86,8 @@ host without it is refused.
 
 **A host can have a clock and still refuse `sleep`**, which is the one place two
 builtins on one capability part company. A page can say what the time is and
-cannot spend it: a browser paints between turns of its event loop, so blocking
-would freeze the tab rather than pace anything. That split is stable: `now`
+cannot spend it: the playground shows the output when the program ends, so a
+wait would not pace anything. That split is stable: `now`
 working somewhere is not a promise that `sleep` does.
 
 **Where the output is not a terminal, the seven drawing builtins do nothing
@@ -223,7 +223,10 @@ The interpreter walks its own structures by recursion, so the limits above hold
 only where there is stack for them. Two builds supply that stack:
 
 - The `miru` program runs its work on a thread of 64 MiB.
-- The WebAssembly build links a shadow stack of 16 MiB.
+- The WebAssembly build links a shadow stack of 16 MiB. A browser has a second
+  stack beside it, and a page cannot choose its size. A program that nests below
+  the limit can need more than the browser has. The playground then says that
+  the program is too large, and goes on.
 
 **The `miruscriptx` crate does not.** A call to `run_source` uses the stack of
 the thread that makes the call, which is 2 MiB by default and does not support

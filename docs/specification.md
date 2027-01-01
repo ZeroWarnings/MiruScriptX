@@ -1603,8 +1603,8 @@ honestly on a frame whose work took exactly as long as the frame.
 
 `sleep` gives an error where the host cannot pause, and `try` catches it. **This
 is the one place where a host that has a clock still refuses.** A page can tell
-the time and cannot spend it: a browser paints between turns of its event loop,
-so blocking would hold that loop and freeze the tab rather than pacing anything.
+the time and cannot spend it: the playground shows the output when the program
+ends, so a wait would only make the same output come later.
 `miru` can pause; the browser playground cannot.
 
 ### 8.10 Random numbers

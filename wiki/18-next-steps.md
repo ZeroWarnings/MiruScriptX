@@ -13,7 +13,9 @@ Format button, and a tab showing the bytecode your program compiles to.
 **Share** copies a link that carries the program you wrote. It goes in the part
 of the address after the `#`, which a browser never sends to a server, so
 sharing a program sends it to the person you give the link to and to nobody
-else.
+else. The program in a link is shown and does not run until you press **Run**.
+
+**Stop** ends a program that takes too long, such as a loop with no end.
 
 What it cannot do is anything that needs a file, because a browser has no file
 system to give it: `import`, `read_file`, and `write_file` all report there
