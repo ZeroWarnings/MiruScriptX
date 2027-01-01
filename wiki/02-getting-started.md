@@ -57,7 +57,21 @@ spans several lines, such as a function, just keep typing: the prompt changes to
 
 Use the up and down arrow keys to recall earlier lines; the history is saved to
 `~/.miru_history` and comes back the next time you start the REPL. Press Ctrl-C
-to cancel the current line, and Ctrl-D to exit.
+to cancel the current line, and Ctrl-D to exit. `exit(n)` ends the session too,
+with the code `n`.
+
+The session is for trying things, and it cannot do everything a program in a
+file can:
+
+- It gives no files. `read_file`, `write_file`, and `import` fail, `file_exists`
+  answers `false`, and `args` gives an empty array.
+- It gives no keys and no drawing. `read_key`, `key_ready`, `clear`, `move_to`,
+  `term_size`, and the builtins for the cursor and the colours fail. `input`
+  works.
+- It shows only the first syntax error in what you typed. `miru run` shows all
+  of them.
+
+Put the program in a file and use `miru run` when you need one of these.
 
 ## Format your code
 
