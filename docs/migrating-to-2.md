@@ -49,6 +49,15 @@ including inside an `f"..."` string. It changes nothing else about the file:
 your spacing, comments and blank lines stay where they are, so the diff you
 review is the rename and nothing else.
 
+**A map key keeps its name.** A key is data, so `m.match` becomes `m["match"]`,
+which reads the same key. There is one difference: `m.match` is an error when the
+map has no such key, and `m["match"]` gives `nil`.
+
+**A field of an import is renamed**, so `tools.match()` becomes `tools.match_()`,
+because the definition in the other file gets the same underscore. Run the tool
+on that file too. If a file uses one name for an import and for a variable, the
+tool prints a line for each place to look at.
+
 Fifteen of the sixteen still mean nothing. They were reserved together because
 reserving one word per major version means a major version for every feature
 that wants one.
