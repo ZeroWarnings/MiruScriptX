@@ -38,5 +38,11 @@ onmessage = async ({ data }) => {
     postMessage({ id, missing: String(error) });
     return;
   }
-  postMessage({ id, outcome: perform(action, program) });
+  try {
+    postMessage({ id, outcome: perform(action, program) });
+  } catch (error) {
+    // The module stopped in the middle of its work, so nothing in it can be
+    // trusted again. The page ends this worker and starts another one.
+    postMessage({ id, broken: String(error) });
+  }
 };

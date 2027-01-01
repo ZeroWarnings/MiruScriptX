@@ -175,6 +175,14 @@ function startWorker() {
     endJob();
     if (data.missing !== undefined) {
       failToStart(data.missing);
+    } else if (data.broken !== undefined) {
+      restartWorker();
+      complain(
+        "This program is too large for the playground.\n\n" +
+          "A page has less memory for a program than a terminal has, so the " +
+          "command line can still run it.\n\n" +
+          data.broken,
+      );
     } else {
       done(data.outcome);
     }
@@ -199,9 +207,13 @@ function cancelJob() {
   }
   endJob();
   // A program cannot be asked to stop, so its worker ends with it.
+  restartWorker();
+  return true;
+}
+
+function restartWorker() {
   worker.terminate();
   startWorker();
-  return true;
 }
 
 /** Give the worker a job, and call `done` with the outcome. */
