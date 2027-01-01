@@ -202,7 +202,9 @@ A later 2.x can raise either. No 2.x lowers either.
 Both were chosen to sit above what 1.0 did, and not only above what aborts.
 1.0 had no limit, so it ran until the stack ran out, and its release binary on
 the 1 MiB stack the playground had reached 917 levels of nesting and a sum of
-4959 terms. Every program that worked on every 1.0 build still works.
+4959 terms. Every program that worked on every 1.0 build still works with
+`miru`. In the playground, a program that nests several hundred levels can be
+too large for the browser. Section 3.3 gives the reason.
 
 A sum longer than about 10000 terms is the one case that does not. 1.0 reached
 40255 of them on an 8 MiB main thread, and nothing near that in a browser, so
