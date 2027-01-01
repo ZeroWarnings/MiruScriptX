@@ -951,7 +951,7 @@ supplies the parameter. Two things follow, and both are deliberate:
 
 ```
 fn at(t = now()) { return t }         // the time of the call, not of the program
-fn add(a = []) { push(a, 1) return a }
+fn add(a = []) { push(a, 1); return a }
 print(add(), add())                    // [1] [1], never [1] [1, 1]
 ```
 
@@ -1267,7 +1267,7 @@ holds in every place the language takes a position:
 ```
 let a = [1, 2, 3, 4]
 print(a[-1])              // 4
-print("hello"[-1])        // "o"
+print("hello"[-1])        // o
 print(slice(a, -2, 4))    // [3, 4]
 print(slice(a, 1, -1))    // [2, 3]
 insert(a, -1, 9)          // [1, 2, 3, 9, 4]
