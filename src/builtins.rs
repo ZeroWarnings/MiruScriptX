@@ -1140,8 +1140,11 @@ fn number_as_f64(value: &Value) -> f64 {
 enum Ordered {
     Ints,
     Strings,
-    /// A mix of integers and floats, compared as floats. Section 5.2 of the
-    /// specification gives the promotion rule this follows.
+    /// A mix of integers and floats, compared by their exact values.
+    ///
+    /// The operators promote the integer to a float, and two integers above
+    /// 2^53 can then be equal to one float and not to each other. An order
+    /// must not do that, so this one promotes nothing.
     Numbers,
 }
 
@@ -1177,6 +1180,11 @@ impl Ordered {
             (Ordered::Ints, Value::Int(x), Value::Int(y)) => x.cmp(y),
             (Ordered::Strings, Value::Str(x), Value::Str(y)) => x.cmp(y),
             // `of` has already refused NaN, so the comparison always answers.
+            (Ordered::Numbers, Value::Int(x), Value::Int(y)) => x.cmp(y),
+            (Ordered::Numbers, Value::Int(x), Value::Float(y)) => compare_int_to_float(*x, *y),
+            (Ordered::Numbers, Value::Float(x), Value::Int(y)) => {
+                compare_int_to_float(*y, *x).reverse()
+            }
             (Ordered::Numbers, _, _) => number_as_f64(a)
                 .partial_cmp(&number_as_f64(b))
                 .unwrap_or(Ordering::Equal),
@@ -1184,6 +1192,24 @@ impl Ordered {
             _ => Ordering::Equal,
         }
     }
+}
+
+/// Compare an integer to a float that is not `NaN`, with no rounding.
+fn compare_int_to_float(int: i64, float: f64) -> Ordering {
+    // 2^63, one more than the largest integer. Both edges are exact as floats.
+    const EDGE: f64 = 9_223_372_036_854_775_808.0;
+    if float >= EDGE {
+        return Ordering::Less;
+    }
+    if float < -EDGE {
+        return Ordering::Greater;
+    }
+    // The whole part fits now. If it is equal, the fraction decides.
+    int.cmp(&(float.trunc() as i64)).then_with(|| {
+        0.0_f64
+            .partial_cmp(&float.fract())
+            .unwrap_or(Ordering::Equal)
+    })
 }
 
 /// Order `values` in place, or say why they cannot be ordered.

@@ -1209,6 +1209,36 @@ fn comparing_walks_a_shared_value_one_time() {
 }
 
 #[test]
+fn a_float_among_large_integers_does_not_change_their_order() {
+    // 9007199254740992 is 2^53. Above it, a float cannot hold each integer.
+    check_all(&[
+        (
+            "max(9007199254740992, 9007199254740993, 1.5)",
+            "ok 9007199254740993",
+        ),
+        (
+            "min(-9007199254740992, -9007199254740993, 1.5)",
+            "ok -9007199254740993",
+        ),
+        (
+            "sort([9007199254740993, 9007199254740992, 1.5])",
+            "ok [1.5, 9007199254740992, 9007199254740993]",
+        ),
+        // The float is equal to the smaller integer, and below the larger one.
+        (
+            "sort([9007199254740993, 9007199254740992.0, 9007199254740991])",
+            "ok [9007199254740991, 9007199254740992.0, 9007199254740993]",
+        ),
+        // The edges, and a fraction on each side of zero.
+        (
+            "sort([9223372036854775807, float(\"inf\"), float(\"-inf\"), float(\"9223372036854775808\"), -9223372036854775807 - 1])",
+            "ok [-inf, -9223372036854775808, 9223372036854775807, 9223372036854776000.0, inf]",
+        ),
+        ("sort([-1, -1.5, 1.5, 1, 0, -0.5, 0.5])", "ok [-1.5, -1, -0.5, 0, 0.5, 1, 1.5]"),
+    ]);
+}
+
+#[test]
 fn match_branches_on_a_value() {
     // Every case here puts the `match` where a value goes. A bare `match` at
     // the top level is a *statement*, whose value is nil, which is the whole
