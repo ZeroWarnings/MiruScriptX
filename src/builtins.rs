@@ -807,6 +807,21 @@ fn trim(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
     }
 }
 
+/// The longest string `replace` and `join` will build, in bytes.
+///
+/// Both can make a result far longer than what they were given, because one
+/// long string can go into it many times. This is higher than
+/// [`MAX_REPEAT_CHARACTERS`], because these two had no limit before, and a
+/// program that builds a large file with one of them must still work.
+const MAX_TEXT_BYTES: usize = 500_000_000;
+
+/// Refuse a string that is too long to build. `None` is a length that is too
+/// large for the machine to count.
+fn check_text_size(name: &str, size: Option<usize>) -> Result<usize, String> {
+    size.filter(|size| *size <= MAX_TEXT_BYTES)
+        .ok_or_else(|| format!("{name} would build a string longer than {MAX_TEXT_BYTES} bytes"))
+}
+
 /// `replace(s, from, to)` returns `s` with every occurrence of `from` replaced
 /// by `to`.
 fn replace(
@@ -817,6 +832,17 @@ fn replace(
     check_arity("replace", &args, 3)?;
     match (&args[0], &args[1], &args[2]) {
         (Value::Str(s), Value::Str(from), Value::Str(to)) => {
+            // Only a longer replacement can make a longer string, so only that
+            // one needs the count.
+            let growth = to.len().saturating_sub(from.len());
+            if growth > 0 {
+                let grown = s
+                    .matches(from.as_str())
+                    .count()
+                    .checked_mul(growth)
+                    .and_then(|added| added.checked_add(s.len()));
+                check_text_size("replace", grown)?;
+            }
             Ok(Value::Str(Rc::new(s.replace(from.as_str(), to.as_str()))))
         }
         _ => Err("replace expects three string arguments".to_string()),
@@ -850,8 +876,32 @@ fn join(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
     check_arity("join", &args, 2)?;
     match (&args[0], &args[1]) {
         (Value::Array(items), Value::Str(sep)) => {
-            let parts: Vec<String> = items.borrow().iter().map(Value::display).collect();
-            Ok(Value::Str(Rc::new(parts.join(sep.as_str()))))
+            let items = items.borrow();
+            // Two passes, because an array can hold one long string many times.
+            // The first adds the lengths that are already known and copies
+            // nothing, so a result that is too long costs no memory.
+            let separators = sep.len().checked_mul(items.len().saturating_sub(1));
+            let mut total = check_text_size("join", separators)?;
+            for item in items.iter() {
+                if let Value::Str(s) = item {
+                    total = check_text_size("join", total.checked_add(s.len()))?;
+                }
+            }
+            let mut joined = String::with_capacity(total);
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    joined.push_str(sep);
+                }
+                match item {
+                    Value::Str(s) => joined.push_str(s),
+                    other => {
+                        let text = other.display();
+                        total = check_text_size("join", total.checked_add(text.len()))?;
+                        joined.push_str(&text);
+                    }
+                }
+            }
+            Ok(Value::Str(Rc::new(joined)))
         }
         _ => Err("join expects an array and a string separator".to_string()),
     }

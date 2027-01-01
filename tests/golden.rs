@@ -1142,6 +1142,41 @@ fn range_refuses_more_values_than_memory_can_hold() {
 }
 
 #[test]
+fn replace_and_join_refuse_a_string_too_long_to_build() {
+    check_all(&[
+        (
+            "let a = repeat(\"x\", 100000)\nreplace(a, \"x\", a)",
+            "err replace would build a string longer than 500000000 bytes @ 2:1",
+        ),
+        // An empty pattern is found between all the characters.
+        (
+            "let a = repeat(\"x\", 100000)\nreplace(a, \"\", a)",
+            "err replace would build a string longer than 500000000 bytes @ 2:1",
+        ),
+        (
+            "let a = repeat(\"x\", 1000000)\njoin(range(0, 1000), a)",
+            "err join would build a string longer than 500000000 bytes @ 2:1",
+        ),
+        (
+            "let a = repeat(\"x\", 1000000)\nlet parts = []\nfor i in range(0, 501) { push(parts, a) }\njoin(parts, \"\")",
+            "err join would build a string longer than 500000000 bytes @ 4:1",
+        ),
+        // The results below the limit are what they were.
+        ("replace(\"a-b-c\", \"-\", \" and \")", "ok \"a and b and c\""),
+        ("replace(\"a--b\", \"--\", \"\")", "ok \"ab\""),
+        ("replace(\"ab\", \"\", \"-\")", "ok \"-a-b-\""),
+        ("replace(\"h\u{e9}h\u{e9}\", \"\u{e9}\", \"ee\")", "ok \"heehee\""),
+        (
+            "join([1, \"two\", 3.0, nil, [4, \"five\"], {\"k\": 6}], \", \")",
+            "ok \"1, two, 3.0, nil, [4, \\\"five\\\"], {\\\"k\\\": 6}\"",
+        ),
+        ("join([], \", \")", "ok \"\""),
+        ("join([\"one\"], \", \")", "ok \"one\""),
+        ("join([\"\", \"\"], \"-\")", "ok \"-\""),
+    ]);
+}
+
+#[test]
 fn match_branches_on_a_value() {
     // Every case here puts the `match` where a value goes. A bare `match` at
     // the top level is a *statement*, whose value is nil, which is the whole
