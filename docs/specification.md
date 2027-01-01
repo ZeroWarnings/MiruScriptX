@@ -1818,6 +1818,10 @@ The value stack has no limit. Only the call depth stops recursion.
 array longer with no end, or a `read_file` of a device that has no end, uses
 memory until the operating system stops the program.
 
+A value that holds itself keeps its memory until the program ends, together with
+each value that it holds. An inner function that uses its own name is such a
+value. It also holds the outer variables that it uses.
+
 The language also has no limit for a chain of imports, where each module imports
 the next one. A chain of many thousand modules can stop the process with no
 message.
