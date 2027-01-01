@@ -631,12 +631,10 @@ impl<'g> Compiler<'g> {
         arms: &[crate::ast::MatchArm<Vec<Stmt>>],
         column: usize,
     ) -> Result<(), MiruError> {
-        self.match_arms(subject, arms, column, |compiler, body| {
-            for stmt in body {
-                compiler.statement(stmt)?;
-            }
-            Ok(())
-        })?;
+        // Each arm is a block with a scope of its own. Only one arm runs, so a
+        // local that one arm declares must not count toward the slots of the
+        // arms after it.
+        self.match_arms(subject, arms, column, |compiler, body| compiler.block(body))?;
         // The arms leave the stack as they found it, so the hidden local is
         // still the top of it and the ordinary scope teardown pops it.
         self.end_scope(subject.line, column);

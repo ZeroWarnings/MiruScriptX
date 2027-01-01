@@ -1163,6 +1163,48 @@ fn match_branches_on_a_value() {
 }
 
 #[test]
+fn a_local_in_an_arm_of_a_match_stays_in_that_arm() {
+    check_output(&[
+        // Only one arm runs, so a local of an arm that does not run has no
+        // value on the stack, and the arms after it must not count it.
+        (
+            "match 2 {\n  1 { let a = 10; print(a) }\n  2 { let b = 20; print(b) }\n  else { }\n}\nprint(\"after\")",
+            "20\nafter\n",
+        ),
+        (
+            "for i in [1, 2, 3] {\n  match i {\n    1 { let a = i; print(a) }\n    else { print(\"no\") }\n  }\n}",
+            "1\nno\nno\n",
+        ),
+        // The locals around the `match` keep their slots, before it and after
+        // it, whichever arm runs.
+        (
+            "fn f(n) {\n  let keep = \"keep\"\n  match n {\n    1 { let a = 10 }\n    else { }\n  }\n  let after = n\n  return [keep, after]\n}\nprint(f(1), f(2))",
+            "[\"keep\", 1] [\"keep\", 2]\n",
+        ),
+        // A closure keeps the local of the arm that made it.
+        (
+            "let made = []\nfor i in [1, 2, 3] {\n  match i {\n    1 { let a = \"one\"; push(made, fn() { return a }) }\n    2 { let x = 0; let b = \"two\"; push(made, fn() { return b }) }\n    else { let c = i; push(made, fn() { c = c + 1; return c }) }\n  }\n}\nprint(made[0](), made[1](), made[2](), made[2]())",
+            "one two 4 5\n",
+        ),
+        // `break` and `continue` drop the locals of the arm they leave.
+        (
+            "fn f() {\n  let seen = []\n  for i in range(0, 6) {\n    let twice = i * 2\n    match i {\n      1 { let a = 1; let b = 2; continue }\n      4 { let c = 3; break }\n      else { let d = twice; push(seen, d) }\n    }\n    push(seen, \"end\")\n  }\n  return seen\n}\nprint(f())",
+            "[0, \"end\", 4, \"end\", 6, \"end\"]\n",
+        ),
+        // A `match` in an arm of a `match`, each with locals.
+        (
+            "fn f(a, b) {\n  match a {\n    1 { let p = \"p\"; match b { 1 { let q = \"q\"; return p + q } else { let r = \"r\"; print(r) } }; print(p) }\n    else { let s = \"s\"; print(s) }\n  }\n  return \"end\"\n}\nprint(f(1, 1))\nprint(f(1, 2))\nprint(f(2, 2))",
+            "pq\nr\np\nend\ns\nend\n",
+        ),
+        // A name of an arm hides the outer name in that arm only.
+        (
+            "let x = \"outer\"\nmatch 1 {\n  1 { let x = \"inner\"; print(x) }\n  else { }\n}\nprint(x)",
+            "inner\nouter\n",
+        ),
+    ]);
+}
+
+#[test]
 fn a_match_refuses_the_shapes_that_cannot_be_read() {
     check_rendered(&[
         (
