@@ -838,6 +838,12 @@ footer {
 }
 
 @media (max-width: 34rem) {
+  /* One line of buttons: Stop takes the place of Run while a program runs. */
+  #stop:disabled,
+  #stop:not(:disabled) + #run {
+    display: none;
+  }
+
   .poster,
   .examples,
   footer {
