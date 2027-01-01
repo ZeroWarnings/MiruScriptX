@@ -228,17 +228,15 @@ miru run examples/tetris.miru 7
 
 The same pieces arrive in the same order every time you run that.
 
-**On Windows, do not pipe more than about a dozen bytes of arrow keys into a
-game you are testing.** This is a real limit rather than a style note, and it
-is the one that will waste your afternoon.
+**You can pipe keys into a game to test it**, as many as you want. An arrow key
+is three bytes: `\u{1B}`, then `[`, then a letter. This one turns the snake right
+two times and then down:
 
-An arrow key is three bytes, `\u{1B}` then `[` then a letter. `read_key` fills
-a buffer sixteen bytes at a time, and on unix, if a read stops in the middle of
-one of those sequences, `poll` fetches the rest. **Windows has no equivalent**,
-so a sequence split across two reads is decoded as a bare Escape, and most
-games treat Escape as "quit". A test that pipes five arrow keys is well under
-the buffer and fine. One that pipes fifteen is thirty-seven bytes, splits, and
-ends the game somewhere in the middle, on Windows only.
+```
+printf '\033[C\033[C\033[B' | miru run examples/snake.miru
+```
+
+`read_key` gives the keys one at a time, and `nil` after the last one.
 
 Tetris also takes a second number, the ticks a piece takes to fall a row, so
 `miru run examples/tetris.miru 7 4` is the same game twice as fast and a large
@@ -249,8 +247,7 @@ miru run examples/tetris.miru 7 100000
 ```
 
 That is a speed setting, and it is useful in a test for a different reason:
-it takes the falling out of the picture so only the keys move anything. It does
-**not** rescue a long key sequence from the split above.
+it takes the falling out of the picture so only the keys move anything.
 
 ---
 Previous: [Handling errors](16-handling-errors.md) | Next: [Next steps](18-next-steps.md)
