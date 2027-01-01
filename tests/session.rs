@@ -197,3 +197,16 @@ fn a_session_goes_on_after_a_write_that_fails() {
     assert_eq!(eval(&mut session, "1 + 1"), "ok 2");
     assert_eq!(eval(&mut session, "print(1)"), "ok nil");
 }
+
+/// A host reads the code to learn that a session is over. One that goes on
+/// anyway must not read the old code after the next input.
+#[test]
+fn a_session_tells_its_host_that_the_program_asked_to_stop() {
+    let mut session = Session::with_output(Box::new(std::io::sink()));
+    assert_eq!(eval(&mut session, "1"), "ok 1");
+    assert_eq!(session.exit_code(), None);
+    eval(&mut session, "exit(3)");
+    assert_eq!(session.exit_code(), Some(3));
+    assert_eq!(eval(&mut session, "try 1 / 0\n2"), "ok 2");
+    assert_eq!(session.exit_code(), None);
+}

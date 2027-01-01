@@ -2084,3 +2084,50 @@ fn a_command_stops_quietly_when_its_output_closes() {
         assert_eq!(String::from_utf8_lossy(&output.stderr), "", "for {args:?}");
     }
 }
+
+/// Run a session on these lines, with nowhere to keep a history.
+fn run_session(lines: &str) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = miru()
+        .arg("repl")
+        .env_remove("HOME")
+        .env_remove("USERPROFILE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to launch the miru binary");
+    child
+        .stdin
+        .take()
+        .expect("child stdin")
+        .write_all(lines.as_bytes())
+        .expect("write to child stdin");
+    child.wait_with_output().expect("wait for miru")
+}
+
+/// `exit` in a session means the same as in a program.
+#[test]
+fn exit_ends_a_session_with_its_code() {
+    for (source, code) in [
+        ("exit(3)", 3),
+        ("exit(0)", 0),
+        ("fn stop() { let r = try exit(4) }\nstop()", 4),
+    ] {
+        let output = run_session(&format!("print(\"before\")\n{source}\nprint(\"after\")\n"));
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(code), "for {source:?}");
+        assert!(out.ends_with("before\n"), "the session wrote {out:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    }
+}
+
+/// A call that was refused stopped nothing, so the session goes on.
+#[test]
+fn a_session_goes_on_after_an_exit_that_was_refused() {
+    let output = run_session("exit(256)\nprint(\"after\")\n");
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stdout).ends_with("after\n"));
+}

@@ -363,6 +363,8 @@ impl Vm {
         program: &[crate::ast::Stmt],
         path: Option<&Path>,
     ) -> Result<Value, MiruError> {
+        // The code belongs to one program, and a session can run another.
+        self.exit = None;
         self.resolve_imports(program, path, ROOT_MODULE)?;
         let script = crate::compiler::Compiler::compile(program, &mut self.globals)?;
         self.interpret(script)

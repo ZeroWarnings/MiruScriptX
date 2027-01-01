@@ -97,10 +97,14 @@ fn history_path() -> Option<PathBuf> {
 /// Run one complete input, echoing the value it produced or reporting the error
 /// it raised. Either way the session stays usable for the next input.
 ///
-/// Gives a code when the session is over, which it is when nothing reads what
-/// it writes.
+/// Gives a code when the session is over: the input called `exit`, or nothing
+/// reads what the session writes.
 fn evaluate(session: &mut Session, source: &str) -> Option<ExitCode> {
-    match session.eval(source) {
+    let result = session.eval(source);
+    if let Some(code) = session.exit_code() {
+        return Some(ExitCode::from(code as u8));
+    }
+    match result {
         // A statement such as `let x = 1` yields nil, and echoing that on
         // every input would be noise.
         Ok(Value::Nil) => None,

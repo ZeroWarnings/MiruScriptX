@@ -258,6 +258,14 @@ impl Session {
         Ok(value)
     }
 
+    /// The code the last input asked to stop with, or `None` if it never asked.
+    ///
+    /// Read this before reporting an error from [`Session::eval`]. An exit
+    /// unwinds by raising one, and it is not a failure.
+    pub fn exit_code(&self) -> Option<i32> {
+        self.vm.exit_code()
+    }
+
     /// Flush anything the session has buffered.
     pub fn flush(&mut self) -> Result<(), MiruError> {
         self.vm.flush()
