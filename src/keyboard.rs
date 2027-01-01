@@ -37,7 +37,8 @@
 //! the keyboard. Section 8.11 of the specification says so, and so does the
 //! wiki.
 
-use std::io::Read;
+use std::collections::VecDeque;
+use std::io::BufRead;
 
 /// The terminal settings from before raw mode, put back when this is dropped.
 ///
@@ -87,29 +88,26 @@ pub struct RealKeyboard {
     raw: Raw,
     /// Bytes read from the terminal but not yet used.
     ///
-    /// An escape sequence is read as a group, and a sequence this module does
-    /// not recognise leaves its tail here rather than being thrown away, so the
-    /// next call sees those bytes rather than a fresh read.
-    pending: Vec<u8>,
+    /// One read takes everything that has arrived, which can be many keys. So
+    /// this holds the keys that `read_key` has not given yet, and the tail of a
+    /// sequence this module does not recognise.
+    pending: VecDeque<u8>,
 }
 
 impl RealKeyboard {
     pub fn new() -> RealKeyboard {
         RealKeyboard {
             raw: Raw::Untried,
-            pending: Vec::new(),
+            pending: VecDeque::new(),
         }
     }
 
     /// The next byte, from what is left over or from the terminal.
     fn next_byte(&mut self) -> Result<Option<u8>, String> {
         if self.pending.is_empty() {
-            self.pending = read_bytes()?;
+            self.pending.extend(read_bytes()?);
         }
-        if self.pending.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(self.pending.remove(0)))
+        Ok(self.pending.pop_front())
     }
 }
 
@@ -173,29 +171,25 @@ impl miruscriptx::value::Keyboard for RealKeyboard {
 /// `pending`.
 fn decode(
     first: u8,
-    pending: &mut Vec<u8>,
-    mut more: impl FnMut(&mut Vec<u8>) -> bool,
+    pending: &mut VecDeque<u8>,
+    mut more: impl FnMut(&mut VecDeque<u8>) -> bool,
 ) -> Result<Option<String>, String> {
     let named = |name: &str| Ok(Some(name.to_string()));
     match first {
         0x1B => {
             // Escape, alone or starting a sequence.
-            if !more(pending) {
+            more(pending);
+            if !matches!(pending.front(), Some(b'[' | b'O')) {
+                // Nothing behind it, or not a sequence this module knows. Give
+                // the escape, and let the byte that followed it be read next.
                 return named("escape");
             }
-            let second = pending.remove(0);
-            if second != b'[' && second != b'O' {
-                // Not a sequence this module knows. Give the escape, and let
-                // the byte that followed it be read next.
-                pending.insert(0, second);
-                return named("escape");
-            }
+            pending.pop_front();
             let mut body = Vec::new();
-            loop {
-                if !more(pending) {
+            while more(pending) {
+                let Some(byte) = pending.pop_front() else {
                     break;
-                }
-                let byte = pending.remove(0);
+                };
                 body.push(byte);
                 // A sequence ends at a letter or a tilde.
                 if byte.is_ascii_alphabetic() || byte == b'~' {
@@ -229,7 +223,7 @@ fn decode(
                 if !more(pending) {
                     break;
                 }
-                bytes.push(pending.remove(0));
+                bytes.extend(pending.pop_front());
             }
             match String::from_utf8(bytes) {
                 Ok(text) => Ok(Some(text)),
@@ -317,7 +311,7 @@ mod platform {
     }
 
     pub fn read_bytes() -> Result<Vec<u8>, String> {
-        super::read_burst(&mut std::io::stdin())
+        super::read_burst(&mut std::io::stdin().lock())
     }
 
     /// A byte if one is already there or arrives very soon, and `None`
@@ -419,21 +413,17 @@ mod platform {
     }
 
     pub fn read_bytes() -> Result<Vec<u8>, String> {
-        super::read_burst(&mut std::io::stdin())
+        super::read_burst(&mut std::io::stdin().lock())
     }
 
     /// Whatever else has already arrived, or nothing.
     ///
     /// **This used to answer "nothing" always, and that was a defect rather
     /// than a limitation.** The reasoning was that windows has no `poll` over
-    /// standard input, and that one read of [`READ_SIZE`] bytes makes a split
-    /// sequence very unlikely anyway: a console delivers a key's whole
-    /// sequence at once, and a pipe delivers far more than one key. The second
-    /// half is where it went wrong. A pipe does deliver far more than one key
-    /// and it stops at sixteen bytes, which is five whole arrow keys and the
-    /// escape of a sixth. The tail was stranded, the escape read as Escape
-    /// pressed alone, and a game that quits on Escape quit in the middle of
-    /// its input, on windows and nowhere else.
+    /// standard input, and that one read makes a split sequence very unlikely
+    /// anyway. But a read can end inside a sequence, wherever its buffer does.
+    /// The tail was then stranded, the escape read as Escape pressed alone, and
+    /// a game that quits on Escape quit in the middle of its input.
     ///
     /// There is no `poll` here, but there has been an answer to this exact
     /// question since 1.8: [`stdin_is_ready`] asks whether a read would block,
@@ -588,31 +578,30 @@ mod platform {
 
 use platform::{bytes_waiting, read_bytes, read_bytes_soon};
 
-/// How many bytes one read asks for.
+/// Take everything that has arrived, waiting for the first byte of it. Gives
+/// nothing at the end of input.
 ///
-/// **Not one, because Windows refuses it.** Rust's standard input there rejects
-/// a buffer that cannot hold one whole character when the handle is a console,
-/// so a one-byte read fails on the exact platform this module exists for.
+/// **Everything, and that is the point.** Rust's standard input has a buffer of
+/// its own, which takes more from the system than a caller asks it for. Bytes
+/// that stay in there are invisible to [`bytes_waiting`], which can only ask the
+/// system. This asked for sixteen bytes once, so the keys behind them waited
+/// for somebody to press another one, and an arrow key that lay across the
+/// sixteenth byte read as Escape.
 ///
-/// **Not four either, and this is the size that matters.** A key sends its
-/// whole escape sequence in one burst, but a *pipe* delivers several keys at
-/// once, and a read that stops in the middle of the second sequence leaves the
-/// rest to a follow-up read that Windows cannot make. That produced a real
-/// fault: `ESC [ C ESC` filled a four-byte buffer, the trailing escape was
-/// read as Escape pressed alone, and the arrow-key example quit early on
-/// Windows and nowhere else. Sixteen holds any sequence this decoder knows
-/// several times over, so the follow-up read is needed only at a terminal,
-/// where it works.
-const READ_SIZE: usize = 16;
-
-/// Read at least one byte and at most [`READ_SIZE`], blocking until one
-/// arrives.
-fn read_burst(source: &mut impl Read) -> Result<Vec<u8>, String> {
-    let mut buffer = [0u8; READ_SIZE];
-    match source.read(&mut buffer) {
-        Ok(0) => Ok(Vec::new()),
-        Ok(read) => Ok(buffer[..read].to_vec()),
-        Err(err) => Err(format!("cannot read from the keyboard: {err}")),
+/// It is also why this does not read one byte at a time. Windows refuses a read
+/// from a console that cannot hold one whole character.
+fn read_burst(source: &mut impl BufRead) -> Result<Vec<u8>, String> {
+    loop {
+        match source.fill_buf() {
+            Ok(arrived) => {
+                let bytes = arrived.to_vec();
+                source.consume(bytes.len());
+                return Ok(bytes);
+            }
+            // A signal that did not end the program is not a key.
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(format!("cannot read from the keyboard: {err}")),
+        }
     }
 }
 
@@ -622,7 +611,7 @@ mod tests {
 
     /// Decode a key from bytes, with no terminal anywhere near it.
     fn key_from(bytes: &[u8]) -> Result<Option<String>, String> {
-        let mut pending: Vec<u8> = bytes[1..].to_vec();
+        let mut pending: VecDeque<u8> = bytes[1..].iter().copied().collect();
         decode(bytes[0], &mut pending, |left| !left.is_empty())
     }
 
@@ -695,111 +684,64 @@ mod tests {
         assert_eq!(key_from(b"\x1b[99~").unwrap().unwrap(), "unknown");
     }
 
-    /// Several keys arriving in one read, decoded with **no follow-up read
-    /// available**. This is the Windows condition exactly: there is no `poll`
-    /// there, so `read_bytes_soon` always says nothing more arrived, and the
-    /// decoder has to work from the buffer alone.
-    ///
-    /// It is a regression test for a real fault. With a four-byte read,
-    /// `ESC [ C ESC` filled the buffer, the trailing escape had no follow-up
-    /// read to complete it, and it decoded as Escape pressed alone. The
-    /// arrow-key example quit at the second key on Windows and nowhere else,
-    /// and only the platform matrix caught it.
-    #[test]
-    fn a_burst_of_several_keys_decodes_without_a_follow_up_read() {
-        // The same loop `RealKeyboard::read_key` runs, over bytes rather than
-        // a terminal, with `more` refusing to fetch anything: reading from the
-        // buffer alone is all Windows can do.
-        let mut source: &[u8] = b"\x1b[C\x1b[C\x1b[Dq";
-        let mut pending: Vec<u8> = Vec::new();
+    /// Drive the same loop `RealKeyboard::read_key` runs, over bytes that
+    /// arrive in parts of `size`, with `follow_up` saying whether a second read
+    /// is possible in the middle of a key.
+    fn keys_from_burst(source: &[u8], size: usize, follow_up: bool) -> Vec<String> {
+        let mut source = std::io::BufReader::with_capacity(size, source);
+        let mut pending: VecDeque<u8> = VecDeque::new();
         let mut keys = Vec::new();
         loop {
             if pending.is_empty() {
-                pending = read_burst(&mut source).expect("the read works");
+                pending.extend(read_burst(&mut source).expect("the read works"));
             }
-            if pending.is_empty() {
-                break;
-            }
-            let first = pending.remove(0);
-            let key = decode(first, &mut pending, |left| !left.is_empty())
-                .expect("the bytes decode")
-                .expect("a key");
-            keys.push(key);
-        }
-        assert_eq!(keys, vec!["right", "right", "left", "q"]);
-    }
-
-    /// Drive the same loop `RealKeyboard::read_key` runs, over bytes, with
-    /// `more` deciding whether a follow-up read is available.
-    fn keys_from_burst(mut source: &[u8], follow_up: bool) -> Vec<String> {
-        let mut pending: Vec<u8> = Vec::new();
-        let mut keys = Vec::new();
-        loop {
-            if pending.is_empty() {
-                pending = read_burst(&mut source).expect("the read works");
-            }
-            if pending.is_empty() {
-                break;
-            }
-            let first = pending.remove(0);
+            let Some(first) = pending.pop_front() else {
+                return keys;
+            };
             let key = decode(first, &mut pending, |left| {
-                if !left.is_empty() {
-                    return true;
+                if left.is_empty() && follow_up {
+                    left.extend(read_burst(&mut source).expect("the read works"));
                 }
-                if !follow_up {
-                    return false;
-                }
-                match read_burst(&mut source) {
-                    Ok(more) if !more.is_empty() => {
-                        left.extend(more);
-                        true
-                    }
-                    _ => false,
-                }
+                !left.is_empty()
             })
             .expect("the bytes decode")
             .expect("a key");
             keys.push(key);
         }
-        keys
     }
 
-    /// **More keys than one read holds, and the boundary lands inside an
-    /// escape sequence.**
+    /// Several keys in one read need nothing but that read.
+    #[test]
+    fn a_burst_of_several_keys_decodes_without_a_follow_up_read() {
+        assert_eq!(
+            keys_from_burst(b"\x1b[C\x1b[C\x1b[Dq", 64, false),
+            vec!["right", "right", "left", "q"]
+        );
+    }
+
+    /// **The end of a read lands inside an escape sequence.**
     ///
-    /// [`READ_SIZE`] is 16 and an arrow is three bytes, so six of them fill one
-    /// read with five whole sequences and a lone escape. Whether that sixth key
-    /// survives is decided entirely by whether a follow-up read is available,
-    /// which is the one thing unix has and windows does not.
-    ///
-    /// Both halves are asserted here because the difference between them is the
-    /// defect. `a_burst_of_several_keys_decodes_without_a_follow_up_read` above
-    /// covers the short case and cannot see this: ten bytes never reach the
-    /// boundary.
+    /// Six arrow keys in parts of sixteen bytes: five whole sequences and a
+    /// lone escape, then the rest. Whether the sixth key survives is decided by
+    /// whether a second read is available, and both halves are here because the
+    /// difference between them was a defect: windows said that nothing more had
+    /// arrived, and a game that quits on Escape quit.
     #[test]
     fn a_sequence_split_across_two_reads_needs_a_follow_up_read() {
         let six_arrows = b"\x1b[C".repeat(6);
-        assert!(
-            six_arrows.len() > READ_SIZE,
-            "the input must span two reads"
-        );
+        assert_eq!(keys_from_burst(&six_arrows, 16, true), vec!["right"; 6]);
 
-        // What unix does, and what windows must do once `read_bytes_soon`
-        // consults `stdin_is_ready` rather than always saying no.
-        assert_eq!(keys_from_burst(&six_arrows, true), vec!["right"; 6]);
-
-        // What windows did before that: the escape at the end of the first
-        // read has nothing to complete it, so it reads as Escape pressed
-        // alone and the two bytes behind it decode on their own. A game that
-        // quits on Escape quits here, in the middle of its input.
-        let stranded = keys_from_burst(&six_arrows, false);
+        let stranded = keys_from_burst(&six_arrows, 16, false);
         assert_eq!(&stranded[..5], &["right"; 5]);
         assert_eq!(stranded[5], "escape");
-        assert_ne!(
-            stranded.len(),
-            6,
-            "the tail of the split sequence has to go somewhere"
-        );
+    }
+
+    /// A read leaves nothing behind, because nothing can see what it leaves.
+    #[test]
+    fn a_read_takes_everything_that_has_arrived() {
+        let mut source = std::io::BufReader::with_capacity(4096, &[b'a'; 4096][..]);
+        assert_eq!(read_burst(&mut source).expect("the read works").len(), 4096);
+        assert!(source.buffer().is_empty());
     }
 
     /// A byte that cannot start a character is refused rather than guessed at.

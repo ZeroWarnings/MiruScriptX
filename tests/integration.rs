@@ -2131,3 +2131,41 @@ fn a_session_goes_on_after_an_exit_that_was_refused() {
     assert_eq!(output.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&output.stdout).ends_with("after\n"));
 }
+
+/// Run a program with `keys` in a pipe that stays open, as a terminal does.
+///
+/// A closed pipe is always ready, so a program that lost the rest of its keys
+/// would still read on, and the test would not see the loss.
+fn run_with_keys(source: &str, keys: &[u8]) -> String {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = miru()
+        .args(["-e", source])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("failed to launch the miru binary");
+    let mut input = child.stdin.take().expect("child stdin");
+    input.write_all(keys).expect("write to child stdin");
+    let output = child.wait_with_output().expect("wait for miru");
+    drop(input);
+    String::from_utf8(output.stdout).expect("utf-8")
+}
+
+/// **Each key of a burst arrives, one time and in order.**
+///
+/// A person who holds an arrow key sends this, and so does a slow program that
+/// gets to its keys late. A key that is cut in two reads as Escape, which most
+/// games take to mean quit.
+#[test]
+fn keys_that_arrive_together_are_all_read() {
+    let count = "let first = read_key()\nlet n = 1\nlet same = true\n\
+                 while key_ready() {\n  same = same && read_key() == first\n  n = n + 1\n}\n\
+                 print(first, n, same)";
+    assert_eq!(run_with_keys(count, &b"a".repeat(26)), "a 26 true\n");
+    assert_eq!(
+        run_with_keys(count, &b"\x1b[A".repeat(1000)),
+        "up 1000 true\n"
+    );
+}
