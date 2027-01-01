@@ -115,10 +115,7 @@ impl Globals {
     }
 
     fn fresh_slot(&mut self, module: ModuleId, name: &str) -> Option<u16> {
-        let slot = u16::try_from(self.values.len()).ok()?;
-        self.values.push(None);
-        self.names.push(name.to_string());
-        self.builtin_slots.push(false);
+        let slot = self.add_slot(name, false)?;
         self.modules[module].insert(name.to_string(), slot);
         Some(slot)
     }
@@ -128,11 +125,17 @@ impl Globals {
         if let Some(slot) = self.builtins.get(name) {
             return Some(*slot);
         }
+        let slot = self.add_slot(name, true)?;
+        self.builtins.insert(name.to_string(), slot);
+        Some(slot)
+    }
+
+    /// Add an empty slot to the table, or `None` when the table is full.
+    fn add_slot(&mut self, name: &str, builtin: bool) -> Option<u16> {
         let slot = u16::try_from(self.values.len()).ok()?;
         self.values.push(None);
         self.names.push(name.to_string());
-        self.builtin_slots.push(true);
-        self.builtins.insert(name.to_string(), slot);
+        self.builtin_slots.push(builtin);
         Some(slot)
     }
 
