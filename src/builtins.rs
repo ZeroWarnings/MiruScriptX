@@ -181,44 +181,35 @@ fn map_arg<'a>(name: &str, value: &'a Value) -> Result<&'a MapBody, String> {
 
 /// `print(...)` writes its arguments separated by spaces, then a newline.
 fn print(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
-    // One at a time, so that many long arguments are never in one string.
+    write_line(&args, |text| out.write(text));
+    Ok(Value::Nil)
+}
+
+/// The line that `print` and `eprint` write.
+///
+/// The arguments go out one at a time, so that many long arguments are never in
+/// one string.
+fn write_line(args: &[Value], mut write: impl FnMut(&str)) {
     for (index, arg) in args.iter().enumerate() {
         if index > 0 {
-            out.write(" ");
+            write(" ");
         }
         match arg {
-            Value::Str(s) => out.write(s),
-            other => out.write(&other.repr()),
+            Value::Str(s) => write(s),
+            other => write(&other.repr()),
         }
     }
-    out.write("\n");
-    Ok(Value::Nil)
+    write("\n");
 }
 
 /// `eprint(...)` is `print` to the diagnostic stream instead of the result
 /// stream.
 ///
-/// Deliberately the same in every other way: same separator, same trailing
-/// newline, same acceptance of any number of arguments. A program that changes
-/// `print` to `eprint` should change where the text goes and nothing else, so
-/// there is one rule to learn rather than two.
-///
-/// This is what lets a script say something went wrong without putting it in
-/// the output a caller is parsing. Until now the choice was to print a
-/// complaint into the middle of the result, or to raise an error and say
-/// nothing else at all.
+/// A program that changes `print` to `eprint` changes where the text goes and
+/// nothing else. This is what lets a script say something went wrong without
+/// putting it in the output a caller is parsing.
 fn eprint(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
-    // One at a time, so that many long arguments are never in one string.
-    for (index, arg) in args.iter().enumerate() {
-        if index > 0 {
-            out.write_error(" ");
-        }
-        match arg {
-            Value::Str(s) => out.write_error(s),
-            other => out.write_error(&other.repr()),
-        }
-    }
-    out.write_error("\n");
+    write_line(&args, |text| out.write_error(text));
     Ok(Value::Nil)
 }
 
