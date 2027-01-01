@@ -35,6 +35,13 @@ pub struct Spans {
     pub comments: Vec<(usize, usize)>,
 }
 
+/// What some editors put at the start of a file to say that it is UTF-8.
+///
+/// It is not part of the program, so it is skipped there and nowhere else, and
+/// a column counts from the character after it. A span still counts it, because
+/// a span is an offset into the text that was given.
+pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
+
 pub struct Lexer {
     chars: Vec<char>,
     pos: usize,
@@ -66,11 +73,12 @@ pub struct Lexer {
 
 impl Lexer {
     pub fn new(source: &str) -> Lexer {
+        let start = usize::from(source.starts_with(BYTE_ORDER_MARK));
         Lexer {
             chars: source.chars().collect(),
-            pos: 0,
+            pos: start,
             line: 1,
-            line_start: 0,
+            line_start: start,
             group_depth: 0,
             group_stack: Vec::new(),
             collect_trivia: false,

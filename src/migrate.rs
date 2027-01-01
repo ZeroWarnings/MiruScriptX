@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::{Expr, ExprKind, Pattern, Stmt, StmtKind, UnaryOp};
-use crate::lexer::Lexer;
+use crate::lexer::{Lexer, BYTE_ORDER_MARK};
 use crate::token::{FStringPart, Token, TokenKind};
 use crate::MiruError;
 
@@ -305,9 +305,10 @@ fn is_reserved(name: &str) -> bool {
     RESERVED_IN_2.contains(&name)
 }
 
-/// The character offset each line starts at, indexed from zero.
+/// The character offset each line starts at, indexed from zero. A column does
+/// not count a byte order mark, so the first line starts after one.
 fn line_starts(chars: &[char]) -> Vec<usize> {
-    let mut starts = vec![0usize];
+    let mut starts = vec![usize::from(chars.first() == Some(&BYTE_ORDER_MARK))];
     for (index, c) in chars.iter().enumerate() {
         if *c == '\n' {
             starts.push(index + 1);

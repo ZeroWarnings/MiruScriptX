@@ -563,6 +563,10 @@ impl MiruError {
     pub fn render(&self, source: &str) -> String {
         use std::fmt::Write;
 
+        // No column counts the mark, so the line that is shown has none either.
+        let source = source
+            .strip_prefix(lexer::BYTE_ORDER_MARK)
+            .unwrap_or(source);
         let mut out = self.to_string();
         if let Some(text) = self
             .line
@@ -1263,6 +1267,27 @@ mod tests {
                 "formatting changed program behavior"
             );
         }
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_program() {
+        assert_eq!(out("\u{feff}print(1)\n"), "1\n");
+        // Every position in an error is the one the reader counts.
+        let source = "\u{feff}\tprint(nope)\n";
+        let error = run_capture(source).unwrap_err();
+        assert_eq!(
+            error.render(source),
+            "error (line 1, column 8): undefined variable 'nope'\n    \tprint(nope)\n    \t      ^^^^"
+        );
+        // A formatted program has none, and a migrated one keeps its own.
+        assert_eq!(
+            format_source("\u{feff}// a\nlet   x = 1\n").as_deref(),
+            Ok("// a\nlet x = 1\n")
+        );
+        let migration = migrate::migrate("\u{feff}print(f\"{match}\", match)\n").unwrap();
+        assert_eq!(migration.source, "\u{feff}print(f\"{match_}\", match_)\n");
+        // Anywhere else it is a character no program can hold.
+        assert!(run_capture("print(1)\n\u{feff}print(2)\n").is_err());
     }
 
     #[test]
