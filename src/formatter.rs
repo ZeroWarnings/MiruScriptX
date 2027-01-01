@@ -314,15 +314,6 @@ fn first_line(else_branch: &Option<Vec<Stmt>>) -> Option<usize> {
     Some(else_branch.as_ref()?.first()?.line)
 }
 
-/// The single statement in `branch`, when it is exactly one `if`. Used to detect
-/// an `else if` chain.
-fn single_if(branch: &[Stmt]) -> Option<&Stmt> {
-    match branch {
-        [only] if matches!(only.kind, StmtKind::If { .. }) => Some(only),
-        _ => None,
-    }
-}
-
 /// Put `//` back in front of a comment's text.
 ///
 /// What a comment says is the author's, and so is the space inside it: code
@@ -411,14 +402,33 @@ fn stmt_inline(stmt: &Stmt) -> String {
     }
 }
 
+/// Render the arms after the first one, with a loop for the reason that
+/// `print_else` has one.
 fn else_inline(else_branch: &Option<Vec<Stmt>>) -> String {
-    match else_branch {
-        None => String::new(),
-        Some(branch) => match single_if(branch) {
-            Some(nested) => format!(" else {}", stmt_inline(nested)),
-            None => format!(" else {}", block_inline(branch)),
-        },
+    let mut text = String::new();
+    let mut rest = else_branch;
+    while let Some(branch) = rest {
+        match branch.as_slice() {
+            [Stmt {
+                kind:
+                    StmtKind::If {
+                        condition,
+                        then_branch,
+                        else_branch,
+                    },
+                ..
+            }] => {
+                let body = block_inline(then_branch);
+                text.push_str(&format!(" else if {} {body}", fmt_expr(condition)));
+                rest = else_branch;
+            }
+            _ => {
+                text.push_str(&format!(" else {}", block_inline(branch)));
+                rest = &None;
+            }
+        }
     }
+    text
 }
 
 /// Render the head of a match arm: `1`, `1, 2`, `1 if p`, or `else`.
@@ -774,10 +784,16 @@ mod tests {
             chain = vec![Stmt::new(kind, 1)];
         }
         let out = format_program(&chain, &Trivia::default());
-        // Not released, so that this asks the formatter only.
-        std::mem::forget(chain);
         assert_eq!(out.matches("} else if a {").count(), ARMS - 1);
         assert!(out.ends_with("} else if a {\n  b\n}\n"));
+
+        // The same chain on one line, as it is in the body of a function that
+        // is a value.
+        let out = stmt_inline(&chain[0]);
+        // Not released, so that this asks the formatter only.
+        std::mem::forget(chain);
+        assert_eq!(out.matches(" else if a {").count(), ARMS - 1);
+        assert!(out.ends_with(" else if a { b }"));
     }
 
     /// Format comment-free source through a full parse.
