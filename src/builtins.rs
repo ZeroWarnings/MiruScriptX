@@ -141,6 +141,11 @@ fn check_arity(name: &str, args: &[Value], expected: usize) -> Result<(), String
     }
 }
 
+/// What a builtin says about an argument of the wrong type.
+fn wrong_type(name: &str, wanted: &str, value: &Value) -> String {
+    format!("{name} expects {wanted} but got a {}", value.type_name())
+}
+
 /// `print(...)` writes its arguments separated by spaces, then a newline.
 fn print(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     // One at a time, so that many long arguments are never in one string.
@@ -206,12 +211,7 @@ fn exit(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
     check_arity("exit", &args, 1)?;
     let code = match &args[0] {
         Value::Int(n) => *n,
-        other => {
-            return Err(format!(
-                "exit expects an int but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("exit", "an int", other)),
     };
     if !(0..=255).contains(&code) {
         return Err(format!("exit code must be from 0 to 255 but got {code}"));
@@ -227,10 +227,7 @@ fn len(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
         Value::Str(s) => Ok(Value::Int(s.chars().count() as i64)),
         Value::Array(items) => Ok(Value::Int(items.borrow().len() as i64)),
         Value::Map(entries) => Ok(Value::Int(entries.borrow().len() as i64)),
-        other => Err(format!(
-            "len expects a string, array, or map but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("len", "a string, array, or map", other)),
     }
 }
 
@@ -242,10 +239,7 @@ fn push(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
             items.borrow_mut().push(args[1].clone());
             Ok(args[0].clone())
         }
-        other => Err(format!(
-            "push expects an array as its first argument but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("push", "an array as its first argument", other)),
     }
 }
 
@@ -273,12 +267,7 @@ fn insert(
     check_arity("insert", &args, 3)?;
     let index = match &args[1] {
         Value::Int(n) => *n,
-        other => {
-            return Err(format!(
-                "insert expects an integer index but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("insert", "an integer index", other)),
     };
     match &args[0] {
         Value::Array(items) => {
@@ -303,9 +292,10 @@ fn insert(
             drop(items);
             Ok(args[0].clone())
         }
-        other => Err(format!(
-            "insert expects an array as its first argument but got a {}",
-            other.type_name()
+        other => Err(wrong_type(
+            "insert",
+            "an array as its first argument",
+            other,
         )),
     }
 }
@@ -419,10 +409,7 @@ fn keys(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
                 .collect();
             Ok(Value::array(items))
         }
-        other => Err(format!(
-            "keys expects a map but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("keys", "a map", other)),
     }
 }
 
@@ -438,10 +425,7 @@ fn values(
             let items: Vec<Value> = entries.borrow().values().cloned().collect();
             Ok(Value::array(items))
         }
-        other => Err(format!(
-            "values expects a map but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("values", "a map", other)),
     }
 }
 
@@ -450,16 +434,11 @@ fn has(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
     check_arity("has", &args, 2)?;
     let key = match &args[1] {
         Value::Str(s) => s.to_string(),
-        other => {
-            return Err(format!(
-                "has expects a string key but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("has", "a string key", other)),
     };
     match &args[0] {
         Value::Map(entries) => Ok(Value::Bool(entries.borrow().contains_key(&key))),
-        other => Err(format!("has expects a map but got a {}", other.type_name())),
+        other => Err(wrong_type("has", "a map", other)),
     }
 }
 
@@ -493,19 +472,11 @@ fn remove(
     check_arity("remove", &args, 2)?;
     let key = match &args[1] {
         Value::Str(s) => s.as_str(),
-        other => {
-            return Err(format!(
-                "remove expects a string key but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("remove", "a string key", other)),
     };
     match &args[0] {
         Value::Map(entries) => Ok(entries.borrow_mut().remove(key).unwrap_or(Value::Nil)),
-        other => Err(format!(
-            "remove expects a map but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("remove", "a map", other)),
     }
 }
 
@@ -514,10 +485,7 @@ fn upper(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
     check_arity("upper", &args, 1)?;
     match &args[0] {
         Value::Str(s) => Ok(Value::Str(Rc::new(s.to_uppercase()))),
-        other => Err(format!(
-            "upper expects a string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("upper", "a string", other)),
     }
 }
 
@@ -560,16 +528,10 @@ fn repeat(
 ) -> Result<Value, String> {
     check_arity("repeat", &args, 2)?;
     let Value::Str(s) = &args[0] else {
-        return Err(format!(
-            "repeat expects a string but got a {}",
-            args[0].type_name()
-        ));
+        return Err(wrong_type("repeat", "a string", &args[0]));
     };
     let Value::Int(count) = &args[1] else {
-        return Err(format!(
-            "repeat expects an int count but got a {}",
-            args[1].type_name()
-        ));
+        return Err(wrong_type("repeat", "an int count", &args[1]));
     };
     // Zero gives the empty string, which is what the hand-written loop did and
     // is worth keeping: a builtin that refused zero would be a step back for
@@ -614,16 +576,10 @@ fn pad_to(name: &str, args: &[Value], on_the_left: bool) -> Result<Value, String
         ));
     }
     let Value::Str(s) = &args[0] else {
-        return Err(format!(
-            "{name} expects a string but got a {}",
-            args[0].type_name()
-        ));
+        return Err(wrong_type(name, "a string", &args[0]));
     };
     let Value::Int(width) = &args[1] else {
-        return Err(format!(
-            "{name} expects an int width but got a {}",
-            args[1].type_name()
-        ));
+        return Err(wrong_type(name, "an int width", &args[1]));
     };
     if *width < 0 {
         return Err(format!(
@@ -646,12 +602,7 @@ fn pad_to(name: &str, args: &[Value], on_the_left: bool) -> Result<Value, String
                 }
             }
         }
-        Some(other) => {
-            return Err(format!(
-                "{name} expects a string fill but got a {}",
-                other.type_name()
-            ))
-        }
+        Some(other) => return Err(wrong_type(name, "a string fill", other)),
     };
 
     // Characters, not bytes, so a table holding anything outside ASCII still
@@ -731,10 +682,7 @@ fn ord(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
                 )),
             }
         }
-        other => Err(format!(
-            "ord expects a string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("ord", "a string", other)),
     }
 }
 
@@ -753,10 +701,7 @@ fn ord(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
 fn chr(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("chr", &args, 1)?;
     let Value::Int(n) = &args[0] else {
-        return Err(format!(
-            "chr expects an int but got a {}",
-            args[0].type_name()
-        ));
+        return Err(wrong_type("chr", "an int", &args[0]));
     };
     // Spelled in hex, matching the escape this agrees with, even though the
     // argument is usually written in decimal. A number too big or too small to
@@ -779,10 +724,7 @@ fn lower(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
     check_arity("lower", &args, 1)?;
     match &args[0] {
         Value::Str(s) => Ok(Value::Str(Rc::new(s.to_lowercase()))),
-        other => Err(format!(
-            "lower expects a string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("lower", "a string", other)),
     }
 }
 
@@ -791,10 +733,7 @@ fn trim(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
     check_arity("trim", &args, 1)?;
     match &args[0] {
         Value::Str(s) => Ok(Value::Str(Rc::new(s.trim().to_string()))),
-        other => Err(format!(
-            "trim expects a string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("trim", "a string", other)),
     }
 }
 
@@ -909,10 +848,7 @@ fn contains(
     match &args[0] {
         Value::Str(s) => match &args[1] {
             Value::Str(sub) => Ok(Value::Bool(s.contains(sub.as_str()))),
-            other => Err(format!(
-                "contains on a string expects a string but got a {}",
-                other.type_name()
-            )),
+            other => Err(wrong_type("contains on a string", "a string", other)),
         },
         Value::Array(items) => Ok(Value::Bool({
             let items = items.borrow();
@@ -925,10 +861,7 @@ fn contains(
             }
             found
         })),
-        other => Err(format!(
-            "contains expects a string or array but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("contains", "a string or array", other)),
     }
 }
 
@@ -996,10 +929,7 @@ fn pop(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
             .borrow_mut()
             .pop()
             .ok_or_else(|| "pop from an empty array".to_string()),
-        other => Err(format!(
-            "pop expects an array but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("pop", "an array", other)),
     }
 }
 
@@ -1027,10 +957,7 @@ fn index_of(
             // element, so `a[index_of(a, missing)]` would answer with it.
             Ok(Value::Nil)
         }
-        other => Err(format!(
-            "index_of expects an array but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("index_of", "an array", other)),
     }
 }
 
@@ -1062,21 +989,11 @@ fn slice(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
     check_arity("slice", &args, 3)?;
     let start = match &args[1] {
         Value::Int(n) => *n,
-        other => {
-            return Err(format!(
-                "slice expects an integer start but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("slice", "an integer start", other)),
     };
     let end = match &args[2] {
         Value::Int(n) => *n,
-        other => {
-            return Err(format!(
-                "slice expects an integer end but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("slice", "an integer end", other)),
     };
     match &args[0] {
         Value::Array(items) => {
@@ -1089,10 +1006,7 @@ fn slice(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
             let (lo, hi) = clamp_range(start, end, chars.len());
             Ok(Value::Str(Rc::new(chars[lo..hi].iter().collect())))
         }
-        other => Err(format!(
-            "slice expects an array or string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("slice", "an array or string", other)),
     }
 }
 
@@ -1208,10 +1122,7 @@ fn reverse(
             Ok(Value::array(copy))
         }
         Value::Str(s) => Ok(Value::Str(Rc::new(s.chars().rev().collect()))),
-        other => Err(format!(
-            "reverse expects an array or string but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("reverse", "an array or string", other)),
     }
 }
 
@@ -1224,10 +1135,7 @@ fn abs(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
             .map(Value::Int)
             .ok_or_else(|| "integer overflow in abs".to_string()),
         Value::Float(f) => Ok(Value::Float(f.abs())),
-        other => Err(format!(
-            "abs expects a number but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("abs", "a number", other)),
     }
 }
 
@@ -1311,14 +1219,10 @@ fn modulo(
             }
             Ok(Value::Float(result))
         }
-        (other, _) if !matches!(other, Value::Int(_) | Value::Float(_)) => Err(format!(
-            "mod expects numbers but got a {}",
-            other.type_name()
-        )),
-        (_, other) => Err(format!(
-            "mod expects numbers but got a {}",
-            other.type_name()
-        )),
+        (other, _) if !matches!(other, Value::Int(_) | Value::Float(_)) => {
+            Err(wrong_type("mod", "numbers", other))
+        }
+        (_, other) => Err(wrong_type("mod", "numbers", other)),
     }
 }
 
@@ -1336,10 +1240,7 @@ fn extreme(name: &str, args: Vec<Value>, want: Ordering) -> Result<Value, String
     }
     for value in &args {
         if !matches!(value, Value::Int(_) | Value::Float(_)) {
-            return Err(format!(
-                "{name} expects numbers but got a {}",
-                value.type_name()
-            ));
+            return Err(wrong_type(name, "numbers", value));
         }
         if matches!(value, Value::Float(f) if f.is_nan()) {
             return Err(format!("{name} cannot compare NaN"));
@@ -1394,12 +1295,7 @@ fn fold_numbers(
     check_arity(name, &args, 1)?;
     let items = match &args[0] {
         Value::Array(items) => items,
-        other => {
-            return Err(format!(
-                "{name} expects an array but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type(name, "an array", other)),
     };
 
     let mut whole = identity;
@@ -1413,12 +1309,7 @@ fn fold_numbers(
             (Value::Int(n), Some(f)) => fraction = Some(step_float(f, *n as f64)),
             (Value::Float(x), None) => fraction = Some(step_float(whole as f64, *x)),
             (Value::Float(x), Some(f)) => fraction = Some(step_float(f, *x)),
-            (other, _) => {
-                return Err(format!(
-                    "{name} expects an array of numbers but got a {}",
-                    other.type_name()
-                ))
-            }
+            (other, _) => return Err(wrong_type(name, "an array of numbers", other)),
         }
     }
 
@@ -1455,10 +1346,7 @@ fn round_like(name: &str, args: Vec<Value>, apply: fn(f64) -> f64) -> Result<Val
             }
             as_int(rounded).ok_or_else(|| format!("integer overflow in {name}"))
         }
-        other => Err(format!(
-            "{name} expects a number but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type(name, "a number", other)),
     }
 }
 
@@ -1503,10 +1391,7 @@ fn number_arg(name: &str, value: &Value) -> Result<f64, String> {
     match value {
         Value::Int(n) => Ok(*n as f64),
         Value::Float(f) => Ok(*f),
-        other => Err(format!(
-            "{name} expects numbers but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type(name, "numbers", other)),
     }
 }
 
@@ -1652,10 +1537,7 @@ fn read_file(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String>
     check_arity("read_file", &args, 1)?;
     match &args[0] {
         Value::Str(path) => system.read_file(path).map(|text| Value::Str(Rc::new(text))),
-        other => Err(format!(
-            "read_file expects a string path but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("read_file", "a string path", other)),
     }
 }
 
@@ -1666,14 +1548,8 @@ fn write_file(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String
         (Value::Str(path), Value::Str(contents)) => {
             system.write_file(path, contents).map(|()| Value::Nil)
         }
-        (Value::Str(_), other) => Err(format!(
-            "write_file expects a string to write but got a {}",
-            other.type_name()
-        )),
-        (other, _) => Err(format!(
-            "write_file expects a string path but got a {}",
-            other.type_name()
-        )),
+        (Value::Str(_), other) => Err(wrong_type("write_file", "a string to write", other)),
+        (other, _) => Err(wrong_type("write_file", "a string path", other)),
     }
 }
 
@@ -1687,10 +1563,7 @@ fn file_exists(system: &mut dyn System, args: Vec<Value>) -> Result<Value, Strin
     check_arity("file_exists", &args, 1)?;
     match &args[0] {
         Value::Str(path) => Ok(Value::Bool(system.file_exists(path))),
-        other => Err(format!(
-            "file_exists expects a string path but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("file_exists", "a string path", other)),
     }
 }
 
@@ -1729,12 +1602,7 @@ fn sleep(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("sleep", &args, 1)?;
     let millis = match &args[0] {
         Value::Int(n) => *n,
-        other => {
-            return Err(format!(
-                "sleep expects an int number of milliseconds but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("sleep", "an int number of milliseconds", other)),
     };
     if millis < 0 {
         return Err(format!(
@@ -1767,9 +1635,10 @@ fn random_int(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> 
     check_arity("random_int", &args, 2)?;
     let bound = |value: &Value, which: &str| match value {
         Value::Int(n) => Ok(*n),
-        other => Err(format!(
-            "random_int expects an int {which} bound but got a {}",
-            other.type_name()
+        other => Err(wrong_type(
+            "random_int",
+            &format!("an int {which} bound"),
+            other,
         )),
     };
     let low = bound(&args[0], "low")?;
@@ -1797,10 +1666,7 @@ fn seed(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
             ambient.set_seed(*n);
             Ok(Value::Nil)
         }
-        other => Err(format!(
-            "seed expects an int but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("seed", "an int", other)),
     }
 }
 
@@ -1878,10 +1744,7 @@ fn move_to(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("move_to", &args, 2)?;
     let coordinate = |value: &Value, which: &str| match value {
         Value::Int(n) => Ok(*n),
-        other => Err(format!(
-            "move_to expects an int {which} but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type("move_to", &format!("an int {which}"), other)),
     };
     let column = coordinate(&args[0], "column")?;
     let row = coordinate(&args[1], "row")?;
@@ -1932,10 +1795,7 @@ fn term_size(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
 /// hide the mistake until somebody ran the program on a terminal.
 fn colour_argument(name: &str, value: &Value) -> Result<Colour, String> {
     let Value::Str(text) = value else {
-        return Err(format!(
-            "{name} expects a string but got a {}",
-            value.type_name()
-        ));
+        return Err(wrong_type(name, "a string", value));
     };
     Colour::from_name(text).ok_or_else(|| {
         format!(
@@ -1984,12 +1844,7 @@ fn input(out: &mut dyn Output, input: &mut dyn Input, args: Vec<Value>) -> Resul
             out.write(prompt.as_str());
             out.flush_output();
         }
-        [other] => {
-            return Err(format!(
-                "input expects a string prompt but got a {}",
-                other.type_name()
-            ))
-        }
+        [other] => return Err(wrong_type("input", "a string prompt", other)),
         _ => {
             return Err(format!(
                 "input expects 0 or 1 arguments but got {}",
@@ -2285,10 +2140,7 @@ fn array(items: Vec<Value>) -> Value {
 fn function_arg(name: &str, value: Value) -> Result<Value, String> {
     match value {
         func @ (Value::Closure(_) | Value::Builtin(_) | Value::HostBuiltin(_)) => Ok(func),
-        other => Err(format!(
-            "{name} expects a function but got a {}",
-            other.type_name()
-        )),
+        other => Err(wrong_type(name, "a function", &other)),
     }
 }
 
@@ -2299,12 +2151,7 @@ fn array_and_function(name: &str, args: Vec<Value>) -> Result<(Vec<Value>, Value
     let mut args = args.into_iter();
     let items = match args.next().expect("two arguments") {
         Value::Array(items) => items.borrow().clone(),
-        other => {
-            return Err(format!(
-                "{name} expects an array but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type(name, "an array", &other)),
     };
     let func = function_arg(name, args.next().expect("two arguments"))?;
     Ok((items, func))
@@ -2355,12 +2202,7 @@ fn sort(args: Vec<Value>) -> Result<HostTask, String> {
     let mut args = args.into_iter();
     let items = match args.next().expect("at least one argument") {
         Value::Array(items) => items.borrow().clone(),
-        other => {
-            return Err(format!(
-                "sort expects an array but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("sort", "an array", &other)),
     };
     // Checked here rather than left to fail at the call, which is what `map`
     // and `filter` do. This one has to know the difference between "no key
@@ -2369,12 +2211,7 @@ fn sort(args: Vec<Value>) -> Result<HostTask, String> {
     let func = match args.next() {
         None => Value::Nil,
         Some(func @ (Value::Closure(_) | Value::Builtin(_) | Value::HostBuiltin(_))) => func,
-        Some(other) => {
-            return Err(format!(
-                "sort expects a function but got a {}",
-                other.type_name()
-            ))
-        }
+        Some(other) => return Err(wrong_type("sort", "a function", &other)),
     };
     Ok(HostTask::Sort {
         keys: Vec::with_capacity(items.len()),
@@ -2396,12 +2233,7 @@ fn reduce(args: Vec<Value>) -> Result<HostTask, String> {
     let mut args = args.into_iter();
     let items = match args.next().expect("three arguments") {
         Value::Array(items) => items.borrow().clone(),
-        other => {
-            return Err(format!(
-                "reduce expects an array but got a {}",
-                other.type_name()
-            ))
-        }
+        other => return Err(wrong_type("reduce", "an array", &other)),
     };
     let func = function_arg("reduce", args.next().expect("three arguments"))?;
     Ok(HostTask::Reduce {
