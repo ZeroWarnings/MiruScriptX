@@ -73,7 +73,7 @@ fn program(rng: &mut Rng) -> String {
     let width = *rng.pick(&[0, 1, 3, 60000]);
     let count = *rng.pick(&[1, 10, 5000, 200000]);
 
-    match rng.below(16) {
+    match rng.below(17) {
         // Nesting the parser descends through.
         0 => format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
         1 => format!("{}1{}", "(".repeat(depth), ")".repeat(depth)),
@@ -106,6 +106,13 @@ fn program(rng: &mut Rng) -> String {
         ),
         // An interpolated string, which is a sum with no operator to see.
         14 => format!("let a = 1\nlen(f\"{}\")", "{a}".repeat(depth)),
+        // A long sum in each of many nested function literals.
+        15 => (0..depth.min(100)).fold(String::from("1"), |inner, _| {
+            format!(
+                "(fn() {{ return {inner} }})(){}",
+                " + 1".repeat(depth.min(9000))
+            )
+        }),
         // Nested function literals, where two separate limits have to meet.
         _ => {
             let mut source = String::from("0");

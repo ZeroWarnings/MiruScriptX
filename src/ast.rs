@@ -275,6 +275,34 @@ impl Expr {
     }
 }
 
+/// Release a chain of steps with a loop.
+///
+/// [`Parser::MAX_HEIGHT`](crate::parser::Parser::MAX_HEIGHT) limits one chain,
+/// but a function literal inside it starts a new count, so many long chains can
+/// be open at the same time.
+impl Drop for Expr {
+    fn drop(&mut self) {
+        let mut rest = take_first_operand(&mut self.kind);
+        while let Some(mut expr) = rest {
+            rest = take_first_operand(&mut expr.kind);
+        }
+    }
+}
+
+fn take_first_operand(kind: &mut ExprKind) -> Option<Expr> {
+    let first = match kind {
+        ExprKind::Binary { left, .. } | ExprKind::Logical { left, .. } => left,
+        ExprKind::Call { callee, .. } => callee,
+        ExprKind::Index { target, .. } | ExprKind::Field { target, .. } => target,
+        _ => return None,
+    };
+    // `nil` holds nothing, so releasing it goes no deeper.
+    Some(std::mem::replace(
+        &mut **first,
+        Expr::new(ExprKind::Nil, 0, 0),
+    ))
+}
+
 /// Two expressions are equal when their kinds match; positions are ignored so
 /// tests can compare tree shape without tracking every line and column. The
 /// height follows from the kind, so it needs no separate test.
@@ -298,7 +326,9 @@ impl ExprKind {
     ///
     /// A function literal counts as a leaf. Its body holds statements, not
     /// expressions, and the parser limits how deeply statements nest by
-    /// counting its own recursion.
+    /// counting its own recursion. An expression in that body can be as tall
+    /// as the limit again. That is safe to compile and to release, because both
+    /// take the tall direction with a loop: see [`Expr::first_operand`].
     fn height(&self) -> usize {
         let below = match self {
             ExprKind::Int(_)

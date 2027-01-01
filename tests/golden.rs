@@ -3167,6 +3167,19 @@ fn an_expression_just_below_the_length_limit_compiles() {
     });
 }
 
+/// A function literal starts a new count for the length of an expression, so
+/// the two limits together let through a tree much taller than either.
+#[test]
+fn a_long_expression_in_each_of_many_nested_functions_compiles() {
+    with_interpreter_stack(|| {
+        let mut source = String::from("1");
+        for _ in 0..20 {
+            source = format!("(fn() {{ return {source} }})(){}", " + 1".repeat(9_000));
+        }
+        assert_eq!(outcome(&source), "ok 180001");
+    });
+}
+
 /// The limits exist to keep a 1.0 program working, not only to stop an abort.
 ///
 /// 1.0 had no limit, so anything that fitted the stack parsed. The first attempt
