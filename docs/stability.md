@@ -154,6 +154,10 @@ the general form. Three cases show what it means:
 
 Recursion that does not stop gives the call depth error. `try` cannot catch it.
 
+There is one exception. A chain of many thousand modules, where each one imports
+the next one, can stop the process with no message. Section 9 of the
+specification says this.
+
 Before 1.1 the first case was the whole promise, and the other two stopped the
 process outright: no message, nothing to catch, and at the end of a program the
 output still in the buffer was lost as well. The wording was narrow because the
