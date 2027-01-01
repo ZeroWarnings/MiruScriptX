@@ -266,7 +266,7 @@ fn stmt_inline(stmt: &Stmt) -> String {
             format!("let {} = {}", fmt_pattern(pattern), fmt_expr(value))
         }
         StmtKind::Assign { target, value } => {
-            format!("{} = {}", fmt_expr(target), fmt_expr(value))
+            format!("{} = {}", fmt_statement_start(target), fmt_expr(value))
         }
         StmtKind::CompoundAssign { target, op, value } => {
             // Printed as written rather than expanded to the long form. The
@@ -274,12 +274,12 @@ fn stmt_inline(stmt: &Stmt) -> String {
             // the canonical way to write `x += 1`.
             format!(
                 "{} {}= {}",
-                fmt_expr(target),
+                fmt_statement_start(target),
                 binary_symbol(*op),
                 fmt_expr(value)
             )
         }
-        StmtKind::Expr(expr) => fmt_expr(expr),
+        StmtKind::Expr(expr) => fmt_statement_start(expr),
         StmtKind::Return(None) => "return".to_string(),
         StmtKind::Return(Some(expr)) => format!("return {}", fmt_expr(expr)),
         StmtKind::Break => "break".to_string(),
@@ -441,17 +441,42 @@ fn precedence(expr: &Expr) -> u8 {
 /// Render a subexpression, wrapping it in parentheses when its binding power is
 /// below `min` (so the reprinted form parses back to the same tree).
 fn fmt_operand(expr: &Expr, min: u8) -> String {
-    let text = fmt_expr(expr);
+    fmt_first_operand(expr, min, false)
+}
+
+/// Render the subexpression that an expression begins with, which starts the
+/// statement whenever the expression around it does.
+///
+/// Parentheses added for binding power settle both questions: what is inside
+/// them no longer starts anything.
+fn fmt_first_operand(expr: &Expr, min: u8, starts_statement: bool) -> String {
     if precedence(expr) < min {
-        format!("({text})")
+        format!("({})", fmt_expr(expr))
     } else {
-        text
+        fmt_expr_at(expr, starts_statement)
     }
 }
 
 /// Render an expression on a single line.
 fn fmt_expr(expr: &Expr) -> String {
+    fmt_expr_at(expr, false)
+}
+
+/// Render an expression that begins a statement.
+///
+/// There, `if` and `match` open the statement form, and the parser reads
+/// nothing after its last brace. So `(if c { f } else { g })()` needs its
+/// parentheses, although an `if` binds as tightly as a literal everywhere else.
+/// Without them the call comes back as a statement of its own, which parses.
+fn fmt_statement_start(expr: &Expr) -> String {
+    fmt_expr_at(expr, true)
+}
+
+fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
     match &expr.kind {
+        ExprKind::If { .. } | ExprKind::Match { .. } if starts_statement => {
+            format!("({})", fmt_expr(expr))
+        }
         ExprKind::FString(parts) => {
             let mut out = String::from("f\"");
             for part in parts {
@@ -496,10 +521,14 @@ fn fmt_expr(expr: &Expr) -> String {
             }
         }
         ExprKind::Field { target, name } => {
-            format!("{}.{name}", fmt_operand(target, 12))
+            format!("{}.{name}", fmt_first_operand(target, 12, starts_statement))
         }
         ExprKind::Index { target, index } => {
-            format!("{}[{}]", fmt_operand(target, 12), fmt_expr(index))
+            format!(
+                "{}[{}]",
+                fmt_first_operand(target, 12, starts_statement),
+                fmt_expr(index)
+            )
         }
         // Always on one line. An arm is one expression, so there is nothing to
         // break across lines, and the whole point of the form is that the
@@ -535,7 +564,7 @@ fn fmt_expr(expr: &Expr) -> String {
             let power = precedence(expr);
             format!(
                 "{} {} {}",
-                fmt_operand(left, power),
+                fmt_first_operand(left, power, starts_statement),
                 binary_symbol(*op),
                 fmt_operand(right, power + 1)
             )
@@ -548,13 +577,17 @@ fn fmt_expr(expr: &Expr) -> String {
             };
             format!(
                 "{} {symbol} {}",
-                fmt_operand(left, power),
+                fmt_first_operand(left, power, starts_statement),
                 fmt_operand(right, power + 1)
             )
         }
         ExprKind::Call { callee, arguments } => {
             let args: Vec<String> = arguments.iter().map(fmt_expr).collect();
-            format!("{}({})", fmt_operand(callee, 12), args.join(", "))
+            format!(
+                "{}({})",
+                fmt_first_operand(callee, 12, starts_statement),
+                args.join(", ")
+            )
         }
         ExprKind::Function { params, body } => {
             format!("fn({}) {}", fmt_params(params), block_inline(body))
