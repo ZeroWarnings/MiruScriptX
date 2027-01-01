@@ -1556,6 +1556,11 @@ array does not change that: `map([], nil)` is an error and not `[]`. Version 1
 checked only `sort` eagerly, so the other three found out at the first call, and
 an array with no elements makes no call.
 
+**`sort`, `min`, and `max` compare numbers by their exact values.** They do not
+change an integer to a float first, as an operator does (section 5.2).
+`9007199254740993 == 9007199254740992.0` is `true`, and `sort` puts the float
+first.
+
 **The sort is stable.** Two elements with equal keys keep the order they had.
 This makes a sort by two keys two sorts, the less important key first:
 
