@@ -701,6 +701,16 @@ The formatter binds, which is worth knowing on its own: the pass most likely to
 be run on a file somebody else wrote is the one with the least room. 10000 keeps
 a margin of six under it and is twice what 1.0 reached on its smallest stack.
 
+The table is from a time when each pass used one frame for each step of a chain.
+The compiler and the release of the tree no longer do. `Expr::first_operand`
+names the one child a chain nests through, and both go down it with a loop. This
+became necessary for two reasons. A debug build ran out of stack at 4,500 terms,
+below the limit. And a function literal starts a new count, so a long chain in
+each of ten nested functions makes a tree ten times as tall as the limit. The
+arms of an `else if` chain have no limit, and the parser, the compiler, and the
+release take them with a loop as well. The formatter and the migration still use
+one frame for each step and for each arm.
+
 A chain past the limit reports `the expression is too long` rather than
 `the program is nested too deeply`. They are separate faults and a reader given
 the wrong one goes looking for brackets that are not in their program.
