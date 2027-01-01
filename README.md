@@ -233,14 +233,14 @@ compiled to bytecode, and the bytecode runs on a stack virtual machine.
 | ----- | ----- | ----- | -------------- |
 | **Lexer** | token.rs, lexer.rs | 1788 | Source text to tokens, with line, column, and span tracking |
 | **Parser** | ast.rs, parser.rs | 2515 | Recursive descent plus a Pratt expression parser |
-| **Runtime model** | value.rs, ops.rs, builtins.rs, random.rs | 5698 | Values, operator and indexing rules, the builtin library |
+| **Runtime model** | value.rs, ops.rs, builtins.rs, random.rs | 5712 | Values, operator and indexing rules, the builtin library |
 | **Bytecode engine** | chunk.rs, globals.rs, compiler.rs, vm.rs | 5110 | Compiles the AST to bytecode, runs it on a stack VM, loads modules, and catches errors |
 | **Diagnostics** | suggest.rs | 220 | Chooses the name an error offers back when a program misspells one |
 | **Formatter** | formatter.rs | 1139 | Reprints a program in canonical form (`miru fmt`) |
 | **Migration** | migrate.rs | 947 | Renames what version 2.0 reserves, and reports what no tool should rewrite (`miru migrate`) |
 | **CLI and REPL** | main.rs, repl.rs, keyboard.rs | 1636 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
 | **Library** | lib.rs | 1359 | Ties it together (`parse_program`, `run_source`, `disassemble_source`) |
-| **Total** | **20 files** | **20873** | Written from scratch in Rust |
+| **Total** | **20 files** | **20887** | Written from scratch in Rust |
 
 The playground is a separate crate: 889 lines of Rust binding the language to
 WebAssembly, and 1912 of hand-written HTML, CSS, and JavaScript. It is counted
