@@ -108,9 +108,8 @@ pub enum OpCode {
     /// ordinary constant, so it inherits `ConstantLong` and is not capped at the
     /// 256 a one-byte operand would allow.
     GetField,
-    /// Pop the iterable, check it is an array, and push a snapshot to iterate. A
-    /// runtime error otherwise.
-    /// One operand byte: 0 snapshots the elements, 1 snapshots pairs.
+    /// Pop the iterable and push a snapshot of it to iterate, or raise a runtime
+    /// error. One operand byte: 0 snapshots the elements, 1 snapshots pairs.
     ///
     /// Pairs are what a two-variable `for` walks. A map gives `[key, value]`
     /// and an array gives `[index, element]`. The byte is here rather than in

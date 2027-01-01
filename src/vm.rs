@@ -1932,7 +1932,6 @@ fn output_failed(err: std::io::Error, line: usize, column: usize) -> MiruError {
     error
 }
 
-/// Build a runtime error at the source position of the byte at `offset`.
 /// Tag an error with the module it came from, unless a deeper one already did.
 ///
 /// The innermost file wins, so an error three imports down names the file it is
@@ -1958,6 +1957,7 @@ fn wrong_arity(name: &str, arity: &Arity, received: usize) -> String {
     )
 }
 
+/// Build a runtime error at the source position of the byte at `offset`.
 fn runtime_error(chunk: &Chunk, offset: usize, message: impl Into<String>) -> MiruError {
     let (line, column) = chunk.position(offset);
     MiruError::with_column(line, column, message)

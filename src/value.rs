@@ -499,8 +499,6 @@ impl<'a> Ambient<'a> {
 /// of them touches a file.
 pub type AmbientFn = fn(&mut Ambient, Vec<Value>) -> Result<Value, String>;
 
-/// A function compiled to bytecode. The whole program is itself one of these,
-/// an anonymous script with no parameters.
 /// How a function's parameters match a call's arguments, and where to start
 /// running for each argument count a call may bring.
 ///
@@ -567,6 +565,8 @@ impl Arity {
     }
 }
 
+/// A function compiled to bytecode. The whole program is itself one of these,
+/// an anonymous script with no parameters.
 pub struct CompiledFunction {
     pub name: Option<String>,
     pub arity: Arity,

@@ -150,7 +150,6 @@ impl Globals {
     }
 
     /// Assign to a slot that already holds a value, reporting whether it did.
-    /// Store into a slot, or refuse.
     ///
     /// Refuses an empty slot, which is a name nothing has declared, and refuses
     /// a builtin's slot, which is a name *something else* declared. The caller
@@ -175,13 +174,6 @@ impl Globals {
         true
     }
 
-    /// Whether a name has a slot in this table.
-    ///
-    /// Unlike [`Globals::slot_for`] this only asks, and so takes `&self`: it is
-    /// a membership test rather than a step towards emitting code. The
-    /// playground uses it to colour builtins, by populating a table with
-    /// [`crate::builtins::register`] and asking it, rather than keeping a second
-    /// list of builtin names that could fall out of step with the real one.
     /// How many builtins are registered.
     ///
     /// Exists so a test can check the pinned list against what `register`
@@ -191,6 +183,13 @@ impl Globals {
         self.builtins.len()
     }
 
+    /// Whether a name has a slot in this table.
+    ///
+    /// Unlike [`Globals::slot_for`] this only asks, and so takes `&self`: it is
+    /// a membership test rather than a step towards emitting code. The
+    /// playground uses it to colour builtins, by populating a table with
+    /// [`crate::builtins::register`] and asking it, rather than keeping a second
+    /// list of builtin names that could fall out of step with the real one.
     pub fn contains(&self, name: &str) -> bool {
         self.builtins.contains_key(name) || self.modules[ROOT_MODULE].contains_key(name)
     }

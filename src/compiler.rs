@@ -296,9 +296,8 @@ impl<'g> Compiler<'g> {
 
     /// Compile a function's parameters and body into a nested [`CompiledFunction`]
     /// and emit a `Closure` in the current chunk that builds it at runtime, along
-    /// with the specs for capturing its upvalues.
-    /// Compile one function, including the code that fills in the parameters a
-    /// call leaves out.
+    /// with the specs for capturing its upvalues. The chunk of the function
+    /// starts with the code that fills in the parameters a call leaves out.
     ///
     /// **The defaults are a chain that falls through.** Each one is compiled
     /// where the next parameter's slot is the top of the stack, so evaluating
@@ -517,12 +516,6 @@ impl<'g> Compiler<'g> {
         Ok(context.breaks)
     }
 
-    /// Compile `for name in iterable { .. }`. The iterable is snapshotted into a
-    /// hidden local, a hidden index walks it, and each iteration binds `name` to
-    /// the next element in a fresh per-iteration scope.
-    ///
-    /// With a `value` pattern the snapshot holds pairs instead, and each
-    /// iteration binds both halves of the pair it is given.
     /// Compile the arms of a `match`, in either form. The caller has already
     /// left the subject on top of the stack.
     ///
@@ -640,6 +633,12 @@ impl<'g> Compiler<'g> {
         Ok(())
     }
 
+    /// Compile `for name in iterable { .. }`. The iterable is snapshotted into a
+    /// hidden local, a hidden index walks it, and each iteration binds `name` to
+    /// the next element in a fresh per-iteration scope.
+    ///
+    /// With a `value` pattern the snapshot holds pairs instead, and each
+    /// iteration binds both halves of the pair it is given.
     fn for_statement(
         &mut self,
         name: &Pattern,
@@ -1251,7 +1250,6 @@ impl<'g> Compiler<'g> {
         Ok(())
     }
 
-    /// Emit a `Constant` instruction that pushes `value`.
     /// Emit an instruction that pushes `value`.
     ///
     /// Loading a constant is one of the hottest instructions in the language, so
