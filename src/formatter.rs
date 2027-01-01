@@ -154,38 +154,41 @@ impl Printer<'_> {
     /// The `else` shares the line of the brace before it, unless there is a
     /// comment to put between the two.
     fn print_else(&mut self, else_branch: &Option<Vec<Stmt>>, indent: usize) {
-        let Some(branch) = else_branch else {
-            self.push_line(indent, "}".to_string());
-            return;
-        };
-        let opening = if self.comments_before_else(branch) > 0 {
-            self.push_line(indent, "}".to_string());
-            self.emit_before_else(branch, indent);
-            "else"
-        } else {
-            "} else"
-        };
-        match single_if(branch) {
-            Some(nested) => {
-                if let StmtKind::If {
-                    condition,
-                    then_branch,
-                    else_branch,
-                } = &nested.kind
-                {
+        // A loop, because each arm of a chain holds the next one: a call for
+        // each arm would overflow the stack on a long chain.
+        let mut rest = else_branch;
+        while let Some(branch) = rest {
+            let opening = if self.comments_before_else(branch) > 0 {
+                self.push_line(indent, "}".to_string());
+                self.emit_before_else(branch, indent);
+                "else"
+            } else {
+                "} else"
+            };
+            match branch.as_slice() {
+                [Stmt {
+                    kind:
+                        StmtKind::If {
+                            condition,
+                            then_branch,
+                            else_branch,
+                        },
+                    line,
+                }] => {
                     let header = format!("{opening} if {} {{", fmt_expr(condition));
-                    let header = self.attach_trailing(nested.line, header);
+                    let header = self.attach_trailing(*line, header);
                     self.push_line(indent, header);
                     self.print_stmts(then_branch, indent + 1);
-                    self.print_else(else_branch, indent);
+                    rest = else_branch;
+                }
+                _ => {
+                    self.push_line(indent, format!("{opening} {{"));
+                    self.print_stmts(branch, indent + 1);
+                    rest = &None;
                 }
             }
-            None => {
-                self.push_line(indent, format!("{opening} {{"));
-                self.print_stmts(branch, indent + 1);
-                self.push_line(indent, "}".to_string());
-            }
         }
+        self.push_line(indent, "}".to_string());
     }
 
     /// Emit the leading (own-line) comments that come before `before_line`.
@@ -711,6 +714,28 @@ mod tests {
 
     fn program(source: &str) -> Vec<Stmt> {
         crate::parse_program(source).expect("source should parse")
+    }
+
+    #[test]
+    fn a_very_long_else_if_chain_is_printed_without_running_out_of_stack() {
+        const ARMS: usize = 200_000;
+        let mut chain = program("if a { b }");
+        for _ in 1..ARMS {
+            let StmtKind::If { condition, .. } = &chain[0].kind else {
+                unreachable!("each step builds an `if`");
+            };
+            let kind = StmtKind::If {
+                condition: condition.clone(),
+                then_branch: Vec::new(),
+                else_branch: Some(chain),
+            };
+            chain = vec![Stmt::new(kind, 1)];
+        }
+        let out = format_program(&chain, &Trivia::default());
+        // Not released, so that this asks the formatter only.
+        std::mem::forget(chain);
+        assert_eq!(out.matches("} else if a {").count(), ARMS - 1);
+        assert!(out.ends_with("} else if a {\n  b\n}\n"));
     }
 
     /// Format comment-free source through a full parse.
