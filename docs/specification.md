@@ -517,19 +517,30 @@ zero`.
 
 ### 5.2.1 Infinity and not-a-number
 
-Arithmetic never gives `inf` or `nan`. Division by zero is an error, and every
-other operation that could give one of these is an error.
+A float holds a number of limited size. A result that is too large for a float
+is `inf` or `-inf`, and not an error. Division by zero is an error, and does not
+give `inf`.
 
-Three operations can give one:
+These give an infinity:
 
-- `float("inf")` and `float("-inf")` give an infinity.
-- `float("nan")` gives a not-a-number.
-- `pow` gives an infinity when the result is too large.
+- `float("inf")` and `float("-inf")`, and `float` of a number that is too large,
+  such as `float("1e999")`.
+- `+`, `-`, `*`, `/`, `sum`, `product`, and `pow`, when the result is too large.
+  `float("1e308") * 10` is `inf`.
 
-**No operation invents a not-a-number.** `float("nan")` is the one way to make
-one, and a program that has one can carry it: `pow` with a `nan` argument gives
-`nan`, and `sum` and `product` of an array holding one give `nan`. Section 8.7
-gives the rule for `pow`.
+These give a not-a-number:
+
+- `float("nan")`.
+- An operation on infinities that has no answer: `inf - inf`, `inf * 0`,
+  `inf / inf`, and `inf % 3`. `sum` and `product` of such values also give one.
+- An operation on a `nan`. A program that has one can carry it: `pow` with a
+  `nan` argument gives `nan`, and `sum` and `product` of an array holding one
+  give `nan`. Section 8.7 gives the rule for `pow`.
+
+**One operation on finite numbers never gives a not-a-number.** An operation on
+them that has no answer, such as `pow(-1.0, 0.5)`, is an error. `product` does
+many operations, and can go through an infinity: with `b` as `float("1e308")`,
+`product([b, 10, 0])` is `inf * 0`, which is `nan`.
 
 A program can hold these values. The rules for them are:
 
