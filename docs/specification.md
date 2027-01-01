@@ -528,9 +528,10 @@ give `inf`.
 These give an infinity:
 
 - `float("inf")` and `float("-inf")`, and `float` of a number that is too large,
-  such as `float("1e999")`.
+  such as `float("1e999")`. A float literal that is too large gives one too.
 - `+`, `-`, `*`, `/`, `sum`, `product`, and `pow`, when the result is too large.
   `float("1e308") * 10` is `inf`.
+- `pow` of zero with a negative exponent. `pow(0, -1)` is `inf`.
 
 These give a not-a-number:
 
