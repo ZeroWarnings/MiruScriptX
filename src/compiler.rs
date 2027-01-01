@@ -26,6 +26,18 @@ struct Local {
     captured: bool,
 }
 
+impl Local {
+    /// The instruction that takes this local off the stack. One that a nested
+    /// function captured is closed as an upvalue.
+    fn discard_op(&self) -> OpCode {
+        if self.captured {
+            OpCode::CloseUpvalue
+        } else {
+            OpCode::Pop
+        }
+    }
+}
+
 /// How a closure captures one upvalue: from a local of the immediately enclosing
 /// function (`is_local`), or from that function's own upvalue. `index` is the
 /// slot or upvalue index accordingly.
@@ -645,9 +657,7 @@ impl<'g> Compiler<'g> {
         // 1 asks the snapshot for pairs, which is what a second loop variable
         // walks. A map with one variable reaches the refusal in the VM.
         self.chunk.write(u8::from(value.is_some()), line, column);
-        let seq_slot = u16::try_from(self.locals.len())
-            .map_err(|_| MiruError::with_column(line, column, TOO_MANY_LOCALS))?;
-        self.declare_local("$seq", line)?;
+        let seq_slot = self.declare_hidden("$seq", line, column)?;
         self.constant(Value::Int(0), line, column)?;
         self.declare_local("$idx", line)?;
 
@@ -668,9 +678,7 @@ impl<'g> Compiler<'g> {
             // ordinary index opcode -- no new instruction, and the same code a
             // program would write by hand.
             Some(value) => {
-                let pair_slot = u16::try_from(self.locals.len())
-                    .map_err(|_| MiruError::with_column(line, column, TOO_MANY_LOCALS))?;
-                self.declare_local("$pair", line)?;
+                let pair_slot = self.declare_hidden("$pair", line, column)?;
                 for (half, bound) in [(0i64, name), (1, value)] {
                     self.element_of(pair_slot, half, line, column)?;
                     self.bind_pattern(bound, false, line, column)?;
@@ -726,9 +734,7 @@ impl<'g> Compiler<'g> {
                 })?;
                 self.chunk.write_op(OpCode::CheckUnpack, line, column);
                 self.write_u16(expected, line, column);
-                let slot = u16::try_from(self.locals.len())
-                    .map_err(|_| MiruError::with_column(line, column, TOO_MANY_LOCALS))?;
-                self.declare_local("$pattern", line)?;
+                let slot = self.declare_hidden("$pattern", line, column)?;
                 for (index, item) in items.iter().enumerate() {
                     self.element_of(slot, index as i64, line, column)?;
                     self.bind_pattern(item, as_global, line, column)?;
@@ -792,21 +798,11 @@ impl<'g> Compiler<'g> {
     /// code in the same scope still sees them. Used by `break` and `continue`,
     /// which jump over the normal end-of-scope cleanup.
     fn pop_locals_to_depth(&mut self, min_depth: usize, line: usize, column: usize) {
-        let ops: Vec<OpCode> = self
-            .locals
-            .iter()
-            .rev()
-            .take_while(|local| local.depth >= min_depth)
-            .map(|local| {
-                if local.captured {
-                    OpCode::CloseUpvalue
-                } else {
-                    OpCode::Pop
-                }
-            })
-            .collect();
-        for op in ops {
-            self.chunk.write_op(op, line, column);
+        for local in self.locals.iter().rev() {
+            if local.depth < min_depth {
+                break;
+            }
+            self.chunk.write_op(local.discard_op(), line, column);
         }
     }
 
@@ -833,14 +829,11 @@ impl<'g> Compiler<'g> {
     /// upvalue first if a nested function captured it.
     fn end_scope(&mut self, line: usize, column: usize) {
         self.scope_depth -= 1;
-        while matches!(self.locals.last(), Some(local) if local.depth > self.scope_depth) {
-            let captured = self.locals.last().expect("a local").captured;
-            let op = if captured {
-                OpCode::CloseUpvalue
-            } else {
-                OpCode::Pop
-            };
-            self.chunk.write_op(op, line, column);
+        while let Some(local) = self.locals.last() {
+            if local.depth <= self.scope_depth {
+                break;
+            }
+            self.chunk.write_op(local.discard_op(), line, column);
             self.locals.pop();
         }
     }
@@ -857,6 +850,15 @@ impl<'g> Compiler<'g> {
             captured: false,
         });
         Ok(())
+    }
+
+    /// Record a local for the compiler's own use, and give its slot. A program
+    /// cannot write a name that starts with `$`.
+    fn declare_hidden(&mut self, name: &str, line: usize, column: usize) -> Result<u16, MiruError> {
+        let slot = u16::try_from(self.locals.len())
+            .map_err(|_| MiruError::with_column(line, column, TOO_MANY_LOCALS))?;
+        self.declare_local(name, line)?;
+        Ok(slot)
     }
 
     /// Find a local variable's stack slot by name, searching innermost first.
