@@ -374,28 +374,47 @@ fn range(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
     if step == 0 {
         return Err("range expects a step that is not 0".to_string());
     }
-    let mut items = Vec::new();
-    let mut current = start;
     // **A step whose sign disagrees with the bounds gives an empty array, not
     // an error.** `range(5, 0)` is empty in every release since the builtin
     // existed, and section 2.3 does not let that become an error now. The same
     // rule then has to cover `range(0, 10, -1)`, which is the same disagreement
     // written a second way.
-    if step > 0 {
-        while current < end {
-            items.push(Value::Int(current));
-            // Saturating rather than wrapping: a step that runs off the end of
-            // the integers stops the loop instead of turning it back on itself.
-            current = current.saturating_add(step);
-        }
+    let distance = if step > 0 {
+        i128::from(end) - i128::from(start)
     } else {
-        while current > end {
-            items.push(Value::Int(current));
-            current = current.saturating_add(step);
-        }
-    }
+        i128::from(start) - i128::from(end)
+    };
+    // The count comes before the first value, so a wrong number is refused
+    // before it uses any memory. An `i64` cannot hold the longest distance.
+    let count = distance
+        .max(0)
+        .unsigned_abs()
+        .div_ceil(u128::from(step.unsigned_abs()));
+    let count = usize::try_from(count)
+        .ok()
+        .filter(|count| *count <= MAX_RANGE_VALUES)
+        .ok_or_else(|| {
+            format!("range would build an array of more than {MAX_RANGE_VALUES} values")
+        })?;
+    let mut items = Vec::new();
+    items
+        .try_reserve_exact(count)
+        .map_err(|_| format!("range could not get the memory for {count} values"))?;
+    // Every value is between the bounds, so each result fits. The product can
+    // be too large on the way there, and wrapping twice gives the right value.
+    items.extend(
+        (0..count as i64).map(|index| Value::Int(start.wrapping_add(index.wrapping_mul(step)))),
+    );
     Ok(Value::array(items))
 }
+
+/// The most values `range` will build, so a wrong number fails with a sentence
+/// rather than by exhausting memory.
+///
+/// A value is 32 bytes, so this is 1.6 GB. It is that high because `range` is
+/// how a `for` loop counts, and a program that counts to twenty million ran
+/// before there was a limit.
+const MAX_RANGE_VALUES: usize = 50_000_000;
 
 /// `keys(map)` returns an array of the map's keys, in sorted order.
 fn keys(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {

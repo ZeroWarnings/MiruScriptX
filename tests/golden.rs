@@ -1089,6 +1089,59 @@ fn a_builtin_refuses_rather_than_inventing_an_answer() {
 }
 
 #[test]
+fn range_refuses_more_values_than_memory_can_hold() {
+    check_all(&[
+        (
+            "range(50000001)",
+            "err range would build an array of more than 50000000 values @ 1:1",
+        ),
+        (
+            "range(50000001, 0, -1)",
+            "err range would build an array of more than 50000000 values @ 1:1",
+        ),
+        (
+            "range(0, 100000002, 2)",
+            "err range would build an array of more than 50000000 values @ 1:1",
+        ),
+        // The longest distance, which an integer of 64 bits cannot hold.
+        (
+            "range(-9223372036854775807 - 1, 9223372036854775807)",
+            "err range would build an array of more than 50000000 values @ 1:1",
+        ),
+        (
+            "range(9223372036854775807, -9223372036854775807 - 1, -1)",
+            "err range would build an array of more than 50000000 values @ 1:1",
+        ),
+        ("is_error(try range(1000000000000))", "ok true"),
+        // The count rounds up, and the end is never in the result.
+        ("range(5, 0, -2)", "ok [5, 3, 1]"),
+        ("range(0, 6, 2)", "ok [0, 2, 4]"),
+        ("range(0, 7, 2)", "ok [0, 2, 4, 6]"),
+        // Bounds that disagree with the step stay empty.
+        ("range(5, 0)", "ok []"),
+        ("range(0, 10, -1)", "ok []"),
+        ("range(3, 3)", "ok []"),
+        // The ends of the integers.
+        (
+            "range(9223372036854775800, 9223372036854775807, 5)",
+            "ok [9223372036854775800, 9223372036854775805]",
+        ),
+        (
+            "range(0, 9223372036854775807, 9223372036854775807)",
+            "ok [0]",
+        ),
+        (
+            "range(9223372036854775807, -9223372036854775807 - 1, -9223372036854775807 - 1)",
+            "ok [9223372036854775807, -1]",
+        ),
+        (
+            "range(-9223372036854775807 - 1, 9223372036854775807, 9223372036854775807)",
+            "ok [-9223372036854775808, -1, 9223372036854775806]",
+        ),
+    ]);
+}
+
+#[test]
 fn match_branches_on_a_value() {
     // Every case here puts the `match` where a value goes. A bare `match` at
     // the top level is a *statement*, whose value is nil, which is the whole
