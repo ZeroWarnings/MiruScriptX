@@ -789,7 +789,7 @@ mod tests {
     }
 
     /// Escape with nothing after it is Escape. This is the case the short wait
-    /// in `read_byte_soon` exists for, and the one a decoder gets wrong by
+    /// in `read_bytes_soon` exists for, and the one a decoder gets wrong by
     /// blocking forever on a key that sends one byte.
     #[test]
     fn escape_alone_is_escape() {
