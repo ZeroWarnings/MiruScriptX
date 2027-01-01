@@ -1174,29 +1174,8 @@ impl Vm {
         let callee = self.stack[callee_slot].clone();
         match callee {
             Value::Closure(closure) => {
-                if !closure.function.arity.accepts(argcount) {
-                    let name = closure.function.name.as_deref().unwrap_or("<anonymous>");
-                    return Err(runtime_error(
-                        chunk,
-                        op_ip,
-                        wrong_arity(name, &closure.function.arity, argcount),
-                    ));
-                }
-                if self.frames.len() >= MAX_CALL_DEPTH {
-                    return Err(runtime_error(
-                        chunk,
-                        op_ip,
-                        format!("call depth limit of {MAX_CALL_DEPTH} exceeded"),
-                    )
-                    .as_fatal());
-                }
-                let slot_base = self.stack.len() - argcount;
-                let ip = self.fill_parameters(&closure.function.arity, slot_base, argcount);
-                self.frames.push(CallFrame {
-                    closure,
-                    ip,
-                    slot_base,
-                });
+                self.check_call(&closure, argcount, || chunk.position(op_ip))?;
+                self.push_frame(closure, argcount);
                 Ok(CallOutcome::Frame)
             }
             // An ordinary builtin runs to completion here, so no frame is
@@ -1249,6 +1228,46 @@ impl Vm {
                 format!("a {} is not callable", other.type_name()),
             )),
         }
+    }
+
+    /// Refuse a call that brings a wrong number of arguments, or that is one too
+    /// many on the frame stack.
+    #[inline]
+    fn check_call(
+        &self,
+        closure: &Closure,
+        argcount: usize,
+        position: impl FnOnce() -> (usize, usize),
+    ) -> Result<(), MiruError> {
+        let arity = &closure.function.arity;
+        if !arity.accepts(argcount) {
+            let (line, column) = position();
+            let name = closure.function.name.as_deref().unwrap_or("<anonymous>");
+            let message = wrong_arity(name, arity, argcount);
+            return Err(MiruError::with_column(line, column, message));
+        }
+        if self.frames.len() >= MAX_CALL_DEPTH {
+            let (line, column) = position();
+            let message = format!("call depth limit of {MAX_CALL_DEPTH} exceeded");
+            return Err(MiruError::with_column(line, column, message).as_fatal());
+        }
+        Ok(())
+    }
+
+    /// Start a function whose arguments are the top `argcount` values of the
+    /// stack, with the function itself beneath them.
+    ///
+    /// Both a `f(..)` in the source and a callback come here, so defaults and a
+    /// rest parameter behave the same for each.
+    #[inline]
+    fn push_frame(&mut self, closure: Rc<Closure>, argcount: usize) {
+        let slot_base = self.stack.len() - argcount;
+        let ip = self.fill_parameters(&closure.function.arity, slot_base, argcount);
+        self.frames.push(CallFrame {
+            closure,
+            ip,
+            slot_base,
+        });
     }
 
     /// Run a native builtin, with `line` and `column` as the position its errors
@@ -1477,36 +1496,11 @@ impl Vm {
         match callee {
             Value::Closure(closure) => {
                 let argcount = args.count();
-                if !closure.function.arity.accepts(argcount) {
-                    let name = closure.function.name.as_deref().unwrap_or("<anonymous>");
-                    return Err(MiruError::with_column(
-                        line,
-                        column,
-                        wrong_arity(name, &closure.function.arity, argcount),
-                    ));
-                }
-                if self.frames.len() >= MAX_CALL_DEPTH {
-                    return Err(MiruError::with_column(
-                        line,
-                        column,
-                        format!("call depth limit of {MAX_CALL_DEPTH} exceeded"),
-                    )
-                    .as_fatal());
-                }
+                self.check_call(&closure, argcount, || (line, column))?;
                 // Mirror the bytecode layout: the callee sits beneath its args.
                 self.stack.push(Value::Closure(Rc::clone(&closure)));
-                let slot_base = self.stack.len();
                 args.push_onto(&mut self.stack);
-                // The same entry point the bytecode path picks, so a callback
-                // with defaults or a rest parameter behaves the same whether
-                // `map` called it or a `f(..)` in the source did. Issue #50
-                // asked for exactly that, without a special case.
-                let ip = self.fill_parameters(&closure.function.arity, slot_base, argcount);
-                self.frames.push(CallFrame {
-                    closure,
-                    ip,
-                    slot_base,
-                });
+                self.push_frame(closure, argcount);
                 Ok(TaskCall::Pushed)
             }
             // A higher-order builtin as a callback becomes a task of its own,
