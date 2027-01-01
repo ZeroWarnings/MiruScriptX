@@ -426,6 +426,37 @@ fn notes_for(program: &[Stmt]) -> Vec<Note> {
     notes
 }
 
+/// The arms of an `if` with its whole `else if` chain, each with its condition.
+/// The last `else` has none.
+///
+/// Each arm holds the next one in the tree, so a walk that calls itself for
+/// each arm would overflow the stack on a long chain.
+fn arms_of(stmt: &Stmt) -> Vec<(Option<&Expr>, &[Stmt])> {
+    let mut arms = Vec::new();
+    let mut next = Some(stmt);
+    while let Some(Stmt {
+        kind:
+            StmtKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            },
+        ..
+    }) = next
+    {
+        arms.push((Some(condition), then_branch.as_slice()));
+        next = match else_branch.as_deref() {
+            Some([only]) if matches!(only.kind, StmtKind::If { .. }) => Some(only),
+            Some(body) => {
+                arms.push((None, body));
+                None
+            }
+            None => None,
+        };
+    }
+    arms
+}
+
 /// Every name this statement introduces, at any depth.
 fn bound_in_stmt(stmt: &Stmt, into: &mut HashSet<String>) {
     match &stmt.kind {
@@ -458,13 +489,11 @@ fn bound_in_stmt(stmt: &Stmt, into: &mut HashSet<String>) {
                 }
             }
         }
-        StmtKind::If {
-            then_branch,
-            else_branch,
-            ..
-        } => {
-            for stmt in then_branch.iter().chain(else_branch.iter().flatten()) {
-                bound_in_stmt(stmt, into);
+        StmtKind::If { .. } => {
+            for (_, body) in arms_of(stmt) {
+                for stmt in body {
+                    bound_in_stmt(stmt, into);
+                }
             }
         }
         StmtKind::While { body, .. } => {
@@ -494,14 +523,14 @@ fn notes_in_stmt(stmt: &Stmt, bound: &HashSet<String>, notes: &mut Vec<Note>) {
             notes_in_expr(target, bound, notes);
             notes_in_expr(value, bound, notes);
         }
-        StmtKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            notes_in_expr(condition, bound, notes);
-            for stmt in then_branch.iter().chain(else_branch.iter().flatten()) {
-                notes_in_stmt(stmt, bound, notes);
+        StmtKind::If { .. } => {
+            for (condition, body) in arms_of(stmt) {
+                if let Some(condition) = condition {
+                    notes_in_expr(condition, bound, notes);
+                }
+                for stmt in body {
+                    notes_in_stmt(stmt, bound, notes);
+                }
             }
         }
         StmtKind::While { condition, body } => {
@@ -666,6 +695,33 @@ mod tests {
 
     fn run(source: &str) -> Migration {
         migrate(source).expect("the program parses")
+    }
+
+    #[test]
+    fn a_very_long_else_if_chain_is_searched_without_running_out_of_stack() {
+        const ARMS: usize = 200_000;
+        let parse = |source| crate::parse_program(source).expect("the program parses");
+        let mut chain = parse("if a { let last = 1 } else { slice(b, -2, 3) }");
+        for _ in 1..ARMS {
+            let StmtKind::If { condition, .. } = &chain[0].kind else {
+                unreachable!("each step builds an `if`");
+            };
+            let kind = StmtKind::If {
+                condition: condition.clone(),
+                then_branch: Vec::new(),
+                else_branch: Some(chain),
+            };
+            chain = vec![Stmt::new(kind, 1)];
+        }
+        let mut bound = HashSet::new();
+        bound_in_stmt(&chain[0], &mut bound);
+        let arms = arms_of(&chain[0]).len();
+        let notes = notes_for(&chain);
+        // Not released, so that this asks the migration only.
+        std::mem::forget(chain);
+        assert!(bound.contains("last"));
+        assert_eq!(arms, ARMS + 1);
+        assert_eq!(notes.len(), 1);
     }
 
     #[test]
