@@ -730,6 +730,17 @@ let print = 1
 print(print)    // Error: a int is not callable
 ```
 
+The file must make such a name before the first use, in the order of the text. A
+use that is written above the `let` or the `fn` means the builtin, also in a
+function that runs later.
+
+```
+fn f() { print("x") }
+fn print(s) { eprint("mine", s) }
+f()           // x, from the builtin
+print("y")    // mine y
+```
+
 An inner `let` can use the name of an outer variable. The inner name hides the
 outer name until the end of the block.
 
