@@ -206,23 +206,7 @@ impl<'g> Compiler<'g> {
                 self.expression(value)?;
                 match &target.kind {
                     ExprKind::Identifier(name) => {
-                        if let Some(slot) = self.resolve_local(name) {
-                            self.local_access(
-                                OpCode::SetLocal,
-                                OpCode::SetLocalLong,
-                                slot,
-                                target.line,
-                                target.column,
-                            );
-                        } else if let Some(upvalue) =
-                            self.resolve_upvalue(name, target.line, target.column)?
-                        {
-                            self.chunk
-                                .write_op(OpCode::SetUpvalue, target.line, target.column);
-                            self.chunk.write(upvalue as u8, target.line, target.column);
-                        } else {
-                            self.named_global(OpCode::SetGlobal, name, target.line, target.column)?;
-                        }
+                        self.store_name(name, target.line, target.column)?;
                     }
                     ExprKind::Index {
                         target: object,
@@ -1420,14 +1404,14 @@ impl Compiler<'_> {
     ) -> Result<(), MiruError> {
         let (line, column) = (target.line, target.column);
         match &target.kind {
-            ExprKind::Identifier(_) => {
+            ExprKind::Identifier(name) => {
                 // Reading and writing a name are each a single instruction, so
                 // the plain expression path gives the read and the assignment
                 // path gives the write.
                 self.expression(target)?;
                 self.expression(value)?;
                 self.chunk.write_op(binary_opcode(op), line, column);
-                self.store_name(target)?;
+                self.store_name(name, line, column)?;
             }
             ExprKind::Index {
                 target: object,
@@ -1472,24 +1456,14 @@ impl Compiler<'_> {
     }
 
     /// Emit the write half of an assignment to a name.
-    fn store_name(&mut self, target: &Expr) -> Result<(), MiruError> {
-        let ExprKind::Identifier(name) = &target.kind else {
-            unreachable!("store_name is only called for an identifier target");
-        };
+    fn store_name(&mut self, name: &str, line: usize, column: usize) -> Result<(), MiruError> {
         if let Some(slot) = self.resolve_local(name) {
-            self.local_access(
-                OpCode::SetLocal,
-                OpCode::SetLocalLong,
-                slot,
-                target.line,
-                target.column,
-            );
-        } else if let Some(upvalue) = self.resolve_upvalue(name, target.line, target.column)? {
-            self.chunk
-                .write_op(OpCode::SetUpvalue, target.line, target.column);
-            self.chunk.write(upvalue as u8, target.line, target.column);
+            self.local_access(OpCode::SetLocal, OpCode::SetLocalLong, slot, line, column);
+        } else if let Some(upvalue) = self.resolve_upvalue(name, line, column)? {
+            self.chunk.write_op(OpCode::SetUpvalue, line, column);
+            self.chunk.write(upvalue as u8, line, column);
         } else {
-            self.named_global(OpCode::SetGlobal, name, target.line, target.column)?;
+            self.named_global(OpCode::SetGlobal, name, line, column)?;
         }
         Ok(())
     }
