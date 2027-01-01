@@ -13,10 +13,10 @@ on Windows.
 
 ## Sublime Text
 
-Sublime reads the same grammar. Copy
-`editors/vscode/syntaxes/miruscriptx.tmLanguage.json` into your `Packages/User`
-directory and rename it to end in `.sublime-syntax` or install it through
-PackageDev, which converts it.
+Sublime does not read `editors/vscode/syntaxes/miruscriptx.tmLanguage.json` as
+it is, and a new name does not help: that file is JSON, and a `.sublime-syntax`
+file is YAML with rules of its own. Convert it with PackageDev, and put the
+result in your `Packages/User` directory.
 
 ## What is coloured, and what is not
 
@@ -27,7 +27,7 @@ Six classes, and nothing else:
 | comment | `//` to the end of the line |
 | string | a string literal, with its escapes marked inside it |
 | number | an integer or a float literal |
-| keyword | `fn` `let` `return` `if` `else` `while` `for` `in` `break` `continue` `import` `as` `try` |
+| keyword | `fn` `let` `return` `if` `else` `while` `for` `in` `break` `continue` `import` `as` `try` `match`, and the fifteen words that are reserved and have no meaning yet: `async` `await` `case` `const` `default` `defer` `enum` `finally` `is` `loop` `pub` `struct` `until` `use` `yield` |
 | literal | `true` `false` `nil` |
 | builtin | any of the names in `BUILTIN_NAMES` |
 
