@@ -222,6 +222,14 @@ fn report(errors: &[miruscriptx::MiruError], source: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// The text of a source file, or the code of a command that cannot read it.
+fn read_source(path: &str) -> Result<String, ExitCode> {
+    std::fs::read_to_string(path).map_err(|err| {
+        eprintln!("miru: cannot read '{path}': {err}");
+        ExitCode::FAILURE
+    })
+}
+
 /// Whether an error says that nothing reads the output any more.
 fn closed_output(error: &miruscriptx::MiruError) -> bool {
     error.output == Some(std::io::ErrorKind::BrokenPipe)
@@ -260,12 +268,9 @@ fn run_file(args: &[String]) -> ExitCode {
         return usage_error("the 'run' command needs a file path");
     };
 
-    let source = match std::fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
-        Err(err) => {
-            eprintln!("miru: cannot read '{path}': {err}");
-            return ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
 
     let out = Box::new(std::io::stdout());
@@ -299,20 +304,14 @@ fn fmt_file(args: &[String]) -> ExitCode {
         return usage_error("the 'fmt' command needs a file path");
     };
 
-    let source = match std::fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
-        Err(err) => {
-            eprintln!("miru: cannot read '{path}': {err}");
-            return ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
 
     let formatted = match miruscriptx::format_source(&source) {
         Ok(formatted) => formatted,
-        Err(err) => {
-            eprintln!("miru: {}", err.render(&source));
-            return ExitCode::FAILURE;
-        }
+        Err(err) => return report(&[err], &source),
     };
 
     if write {
@@ -462,20 +461,14 @@ fn migrate_file(args: &[String]) -> ExitCode {
         return usage_error("the 'migrate' command needs a file path");
     };
 
-    let source = match std::fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
-        Err(err) => {
-            eprintln!("miru: cannot read '{path}': {err}");
-            return ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
 
     let migration = match miruscriptx::migrate::migrate(&source) {
         Ok(migration) => migration,
-        Err(err) => {
-            eprintln!("miru: {}", err.render(&source));
-            return ExitCode::FAILURE;
-        }
+        Err(err) => return report(&[err], &source),
     };
 
     if migration.is_empty() {
@@ -555,20 +548,14 @@ fn disasm_file(args: &[String]) -> ExitCode {
         _ => return usage_error("the 'disasm' command takes a single file path"),
     };
 
-    let source = match std::fs::read_to_string(path) {
+    let source = match read_source(path) {
         Ok(source) => source,
-        Err(err) => {
-            eprintln!("miru: cannot read '{path}': {err}");
-            return ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
 
     match miruscriptx::disassemble_source(&source) {
         Ok(listing) => write_out(&listing),
-        Err(err) => {
-            eprintln!("miru: {}", err.render(&source));
-            ExitCode::FAILURE
-        }
+        Err(err) => report(&[err], &source),
     }
 }
 
