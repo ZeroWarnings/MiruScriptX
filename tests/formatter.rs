@@ -266,3 +266,41 @@ fn a_choice_that_starts_a_statement_keeps_its_parentheses() {
         Ok("let y = if a { f } else { g }(x)\n")
     );
 }
+
+#[test]
+fn a_comment_between_two_lines_survives_a_format() {
+    const SEED: u64 = 0x5C21_9700_0003_BEEF;
+    let mut rng = Rng(SEED);
+    let mut tested = 0;
+    for _ in 0..1000 {
+        let Ok(program) = miruscriptx::format_source(&program(&mut rng)) else {
+            continue;
+        };
+        tested += 1;
+        let mut source = String::new();
+        let mut comments = Vec::new();
+        for line in program.lines() {
+            if rng.below(4) == 0 {
+                comments.push(format!("// comment {}", comments.len()));
+                source.push_str(&format!("{}\n", comments[comments.len() - 1]));
+            }
+            source.push_str(line);
+            source.push('\n');
+        }
+        let formatted = miruscriptx::format_source(&source).expect("it parsed");
+        // Every one of them, in order, and nothing else is different.
+        let kept: Vec<&str> = formatted
+            .lines()
+            .map(str::trim_start)
+            .filter(|line| line.starts_with("// comment"))
+            .collect();
+        assert_eq!(kept, comments, "for:\n{source}\nwhich became:\n{formatted}");
+        assert_eq!(tree(&formatted), tree(&program));
+        assert_eq!(
+            miruscriptx::format_source(&formatted).as_deref(),
+            Ok(formatted.as_str()),
+            "a second format changed:\n{formatted}"
+        );
+    }
+    assert!(tested > 500, "only {tested} generated programs parsed");
+}

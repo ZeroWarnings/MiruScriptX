@@ -55,6 +55,9 @@ pub struct Lexer {
     /// formatter instead of discarding them.
     collect_trivia: bool,
     comments: Vec<Comment>,
+    /// How many of `comments` stand before the last token that is not a
+    /// newline, so the ones after it can be told apart.
+    comments_before_token: usize,
     blank_before: HashSet<usize>,
     /// When set, the lexer records where every token and comment sits, which a
     /// syntax highlighter needs and nothing else does.
@@ -83,6 +86,7 @@ impl Lexer {
             group_stack: Vec::new(),
             collect_trivia: false,
             comments: Vec::new(),
+            comments_before_token: 0,
             blank_before: HashSet::new(),
             collect_spans: false,
             spans: Spans::default(),
@@ -164,6 +168,12 @@ impl Lexer {
 
             if !matches!(token.kind, TokenKind::Newline | TokenKind::Eof) {
                 self.note_content_line(token.line);
+                if token.kind == TokenKind::Else {
+                    for comment in &mut self.comments[self.comments_before_token..] {
+                        comment.before_else = comment.own_line;
+                    }
+                }
+                self.comments_before_token = self.comments.len();
             }
 
             if self.collect_spans {
@@ -253,6 +263,7 @@ impl Lexer {
                     self.comments.push(Comment {
                         line: comment_line,
                         own_line,
+                        before_else: false,
                         text,
                     });
                 }
