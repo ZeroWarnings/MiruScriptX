@@ -887,25 +887,50 @@ impl<'g> Compiler<'g> {
 
     /// Compile `if cond { .. } else { .. }`. The condition is left on the stack
     /// for `JumpIfFalse` to test, then discarded on whichever branch runs.
+    ///
+    /// An `else` that holds only another `if` is the next arm of the same
+    /// chain. The arms are compiled by a loop and not by recursion, because
+    /// nothing limits how many there are.
     fn if_statement(
         &mut self,
         condition: &Expr,
         then_branch: &[Stmt],
         else_branch: Option<&[Stmt]>,
     ) -> Result<(), MiruError> {
-        let line = condition.line;
-        let column = condition.column;
-        self.expression(condition)?;
-        let else_jump = self.emit_jump(OpCode::JumpIfFalse, line, column);
-        self.chunk.write_op(OpCode::Pop, line, column);
-        self.block(then_branch)?;
-        let end_jump = self.emit_jump(OpCode::Jump, line, column);
-        self.patch_jump(else_jump, line, column)?;
-        self.chunk.write_op(OpCode::Pop, line, column);
-        if let Some(else_branch) = else_branch {
-            self.block(else_branch)?;
+        let (mut condition, mut then_branch, mut else_branch) =
+            (condition, then_branch, else_branch);
+        let mut end_jumps = Vec::new();
+        loop {
+            let line = condition.line;
+            let column = condition.column;
+            self.expression(condition)?;
+            let else_jump = self.emit_jump(OpCode::JumpIfFalse, line, column);
+            self.chunk.write_op(OpCode::Pop, line, column);
+            self.block(then_branch)?;
+            end_jumps.push((self.emit_jump(OpCode::Jump, line, column), line, column));
+            self.patch_jump(else_jump, line, column)?;
+            self.chunk.write_op(OpCode::Pop, line, column);
+            let Some(branch) = else_branch else { break };
+            let [Stmt {
+                kind:
+                    StmtKind::If {
+                        condition: next_condition,
+                        then_branch: next_then,
+                        else_branch: next_else,
+                    },
+                ..
+            }] = branch
+            else {
+                self.block(branch)?;
+                break;
+            };
+            condition = next_condition;
+            then_branch = next_then;
+            else_branch = next_else.as_deref();
         }
-        self.patch_jump(end_jump, line, column)?;
+        for (end_jump, line, column) in end_jumps.into_iter().rev() {
+            self.patch_jump(end_jump, line, column)?;
+        }
         Ok(())
     }
 

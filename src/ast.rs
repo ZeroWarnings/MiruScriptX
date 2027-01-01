@@ -15,6 +15,29 @@ impl Stmt {
     }
 }
 
+/// Release a chain of `else if` arms with a loop.
+///
+/// Each arm holds the next one, so the ordinary release goes one level deeper
+/// for each arm, and a chain long enough would overflow the Rust stack.
+impl Drop for Stmt {
+    fn drop(&mut self) {
+        let mut rest = take_else(&mut self.kind);
+        while let Some(mut branch) = rest {
+            rest = match branch.as_mut_slice() {
+                [only] => take_else(&mut only.kind),
+                _ => None,
+            };
+        }
+    }
+}
+
+fn take_else(kind: &mut StmtKind) -> Option<Vec<Stmt>> {
+    match kind {
+        StmtKind::If { else_branch, .. } => else_branch.take(),
+        _ => None,
+    }
+}
+
 /// What a binding binds to: a name, or a bracketed list that takes an array
 /// apart.
 ///

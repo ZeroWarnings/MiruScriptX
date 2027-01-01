@@ -3093,6 +3093,32 @@ fn nesting_well_within_the_limit_still_works() {
     });
 }
 
+/// A chain of `else if` arms is flat for the reader, so its length must not
+/// count as nesting, and it must not use the Rust stack either.
+#[test]
+fn a_long_else_if_chain_compiles() {
+    with_interpreter_stack(|| {
+        let arms = 2500;
+        let mut source = String::from("let x = 2499\nlet r = 0\nif x == 0 { r = 1 }");
+        for arm in 1..arms {
+            source.push_str(&format!(" else if x == {} {{ r = {arm} }}", arm % 200));
+        }
+        source.push_str(" else { r = \"last\" }\nr");
+        assert_eq!(outcome(&source), "ok \"last\"");
+
+        // Past the reach of a jump, the answer is an error with a position.
+        let long = format!(
+            "let x = 0\nif x == 1 {{ }}{}",
+            " else if x == 2 { }".repeat(200_000)
+        );
+        let outcome = outcome(&long);
+        assert!(
+            outcome.starts_with("err the compiled body is too large to jump over @ 2:"),
+            "got: {outcome}"
+        );
+    });
+}
+
 /// The limits exist to keep a 1.0 program working, not only to stop an abort.
 ///
 /// 1.0 had no limit, so anything that fitted the stack parsed. The first attempt

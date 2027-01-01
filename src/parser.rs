@@ -534,36 +534,55 @@ impl Parser {
     }
 
     fn if_statement(&mut self, line: usize) -> Result<Stmt, MiruError> {
-        self.advance(); // 'if'
-        let condition = self.expression()?;
-        let then_branch = self.block()?;
+        // The arms of an `else if` chain are read by a loop and not by
+        // recursion, because nothing limits how many there are.
+        let mut arms = Vec::new();
+        let mut line = line;
+        let mut else_branch = None;
+        loop {
+            self.advance(); // 'if'
+            let condition = self.expression()?;
+            let then_branch = self.block()?;
+            arms.push((condition, then_branch, line));
 
-        // Allow `else` either on the same line as the closing brace or on a
-        // line of its own. We look past newlines and only commit to consuming
-        // them if an `else` actually follows.
-        let saved = self.pos;
-        self.skip_newlines();
-        let else_branch = if self.check(&TokenKind::Else) {
-            self.advance(); // 'else'
-            if self.check(&TokenKind::If) {
-                let nested_line = self.peek().line;
-                Some(vec![self.if_statement(nested_line)?])
-            } else {
-                Some(self.block()?)
+            // Allow `else` either on the same line as the closing brace or on a
+            // line of its own. We look past newlines and only commit to
+            // consuming them if an `else` actually follows.
+            let saved = self.pos;
+            self.skip_newlines();
+            if !self.check(&TokenKind::Else) {
+                self.pos = saved;
+                break;
             }
-        } else {
-            self.pos = saved;
-            None
-        };
+            self.advance(); // 'else'
+            if !self.check(&TokenKind::If) {
+                else_branch = Some(self.block()?);
+                break;
+            }
+            line = self.peek().line;
+        }
 
-        Ok(Stmt::new(
+        // Each arm holds the one after it, so the tree is built from the last.
+        let (condition, then_branch, line) = arms.pop().expect("an `if` has one arm");
+        let mut chain = Stmt::new(
             StmtKind::If {
                 condition,
                 then_branch,
                 else_branch,
             },
             line,
-        ))
+        );
+        for (condition, then_branch, line) in arms.into_iter().rev() {
+            chain = Stmt::new(
+                StmtKind::If {
+                    condition,
+                    then_branch,
+                    else_branch: Some(vec![chain]),
+                },
+                line,
+            );
+        }
+        Ok(chain)
     }
 
     fn while_statement(&mut self, line: usize) -> Result<Stmt, MiruError> {
@@ -1621,8 +1640,8 @@ mod tests {
     fn parse_expr(source: &str) -> Expr {
         let mut statements = parse_program(source);
         assert_eq!(statements.len(), 1, "expected a single statement");
-        match statements.remove(0).kind {
-            StmtKind::Expr(expr) => expr,
+        match &statements.remove(0).kind {
+            StmtKind::Expr(expr) => expr.clone(),
             other => panic!("expected an expression statement, found {other:?}"),
         }
     }

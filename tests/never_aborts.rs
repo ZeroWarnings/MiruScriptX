@@ -73,7 +73,7 @@ fn program(rng: &mut Rng) -> String {
     let width = *rng.pick(&[0, 1, 3, 60000]);
     let count = *rng.pick(&[1, 10, 5000, 200000]);
 
-    match rng.below(14) {
+    match rng.below(15) {
         // Nesting the parser descends through.
         0 => format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
         1 => format!("{}1{}", "(".repeat(depth), ")".repeat(depth)),
@@ -99,6 +99,11 @@ fn program(rng: &mut Rng) -> String {
         11 => format!("fn r(n) {{ return r(n + 1) }}\nr({depth})"),
         // Wide rather than deep, which is the other way to run out of room.
         12 => format!("let a = [{}]\nlen(a)", vec!["1"; width].join(", ")),
+        // A chain of `else if` arms, which looks flat and nests in the tree.
+        13 => format!(
+            "let x = 0\nif x == 1 {{ }}{}",
+            " else if x == 2 { }".repeat(depth)
+        ),
         // Nested function literals, where two separate limits have to meet.
         _ => {
             let mut source = String::from("0");
@@ -183,6 +188,12 @@ fn the_known_failures_are_within_reach_of_the_generator() {
         "fn base() { return 0 }\nlet f = base\nlet i = 0\n\
          while i < 200000 {\n  let g = f\n  f = fn() { return g() }\n  i = i + 1\n}"
             .to_string(),
+        // A chain of `else if` arms: the parser, the compiler, and the release
+        // each went one level deeper for each arm.
+        format!(
+            "let x = 0\nif x == 1 {{ }}{}",
+            " else if x == 2 { }".repeat(200_000)
+        ),
     ];
 
     for (n, source) in known.iter().enumerate() {
