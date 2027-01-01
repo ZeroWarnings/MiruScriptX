@@ -941,11 +941,23 @@ impl Value {
     /// Fails rather than aborting when the values nest deeper than
     /// [`Value::MAX_DEPTH`]. Comparing is a question that can have no answer;
     /// printing always has one, which is why [`Value::repr`] truncates instead.
+    ///
+    /// Two containers that were found equal are not walked again in the same
+    /// comparison. With `a = [a, a]` in a loop, each step adds one array and
+    /// doubles the walk, and forty steps would never finish.
     pub fn equals(&self, other: &Value) -> Result<bool, String> {
-        self.equals_within(other, Value::MAX_DEPTH)
+        self.equals_within(other, Value::MAX_DEPTH, &mut None)
     }
 
-    fn equals_within(&self, other: &Value, depth: usize) -> Result<bool, String> {
+    /// `known` holds the addresses of the pairs found equal so far. It exists
+    /// only when two shared containers were compared, so that the ordinary
+    /// comparison does not pay for it.
+    fn equals_within(
+        &self,
+        other: &Value,
+        depth: usize,
+        known: &mut Option<HashSet<(usize, usize)>>,
+    ) -> Result<bool, String> {
         // Identity first, so a value that holds itself compares equal to itself
         // without walking into the cycle at all. This is the common case and it
         // has a right answer.
@@ -953,6 +965,25 @@ impl Value {
             (Value::Array(a), Value::Array(b)) if Rc::ptr_eq(a, b) => return Ok(true),
             (Value::Map(a), Value::Map(b)) if Rc::ptr_eq(a, b) => return Ok(true),
             _ => {}
+        }
+        // A pair can come up twice only if something else holds both sides.
+        let pair = match (self, other) {
+            (Value::Array(a), Value::Array(b))
+                if Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1 =>
+            {
+                Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
+            }
+            (Value::Map(a), Value::Map(b))
+                if Rc::strong_count(a) > 1 && Rc::strong_count(b) > 1 =>
+            {
+                Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
+            }
+            _ => None,
+        };
+        if let (Some(pair), Some(known)) = (pair, known.as_ref()) {
+            if known.contains(&pair) {
+                return Ok(true);
+            }
         }
         let Some(depth) = depth.checked_sub(1) else {
             return Err("value is nested too deeply to compare".to_string());
@@ -972,10 +1003,11 @@ impl Value {
                     return Ok(false);
                 }
                 for (x, y) in a.iter().zip(b.iter()) {
-                    if !x.equals_within(y, depth)? {
+                    if !x.equals_within(y, depth, known)? {
                         return Ok(false);
                     }
                 }
+                remember(pair, known);
                 Ok(true)
             }
             (Value::Closure(a), Value::Closure(b)) => Ok(Rc::ptr_eq(a, b)),
@@ -989,14 +1021,22 @@ impl Value {
                 }
                 for (key, value) in a.iter() {
                     match b.get(key) {
-                        Some(other) if value.equals_within(other, depth)? => {}
+                        Some(other) if value.equals_within(other, depth, known)? => {}
                         _ => return Ok(false),
                     }
                 }
+                remember(pair, known);
                 Ok(true)
             }
             _ => Ok(false),
         }
+    }
+}
+
+/// Add a pair of containers that were found equal. See [`Value::equals`].
+fn remember(pair: Option<(usize, usize)>, known: &mut Option<HashSet<(usize, usize)>>) {
+    if let Some(pair) = pair {
+        known.get_or_insert_with(HashSet::new).insert(pair);
     }
 }
 

@@ -1177,6 +1177,38 @@ fn replace_and_join_refuse_a_string_too_long_to_build() {
 }
 
 #[test]
+fn comparing_walks_a_shared_value_one_time() {
+    // Each of these would take years if every path to a part walked that part
+    // again.
+    check_all(&[
+        (
+            "let a = [1]\nlet b = [1]\nfor i in range(0, 60) { a = [a, a]; b = [b, b] }\na == b",
+            "ok true",
+        ),
+        (
+            "let a = {\"k\": 1}\nlet b = {\"k\": 1}\nfor i in range(0, 60) { a = {\"l\": a, \"r\": a}; b = {\"l\": b, \"r\": b} }\na == b",
+            "ok true",
+        ),
+        // The difference is at the end of the walk.
+        (
+            "let a = [1]\nlet b = [1]\nfor i in range(0, 60) { a = [a, a]; b = [b, b] }\n[a, 1] == [b, 2]",
+            "ok false",
+        ),
+        // One side is a shared value and the other is two values, and only one
+        // of the two is equal to it.
+        (
+            "let s = [1]\nlet t = [1]\nlet u = [2]\n[[s, s] == [t, u], [s, s] == [t, t], [s, t] == [t, s]]",
+            "ok [false, true, true]",
+        ),
+        // A value that contains itself still has no answer.
+        (
+            "let a = []\npush(a, a)\npush(a, a)\nlet b = []\npush(b, b)\npush(b, b)\na == b",
+            "err value is nested too deeply to compare @ 7:3",
+        ),
+    ]);
+}
+
+#[test]
 fn match_branches_on_a_value() {
     // Every case here puts the `match` where a value goes. A bare `match` at
     // the top level is a *statement*, whose value is nil, which is the whole
