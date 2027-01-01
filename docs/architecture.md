@@ -553,7 +553,13 @@ write a string to a file.
 What a program changes on the terminal, `RealScreen` puts back. Its `Drop`
 covers the last statement, an error, and `exit`. A signal ends the process with
 no `Drop`, so the first change also installs a handler that writes the restore
-sequence and then raises the signal again.
+sequence and then raises the signal again. The same handler puts the line mode
+of the terminal back for `RealKeyboard`.
+
+**`RealKeyboard` and `RealInput` share one source of bytes.** A read takes all
+that has arrived, which can be some keys and then a line. With a buffer each,
+one reader would hold bytes that the other waits for. `Host::input` carries the
+second one, and is `None` for a host that has no keyboard to share with.
 
 **Neither is conditional compilation, and this is the reason.** `std::fs` in a
 WebAssembly build has no file system and no way to say so; `SystemTime::now`

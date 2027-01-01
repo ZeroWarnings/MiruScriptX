@@ -1699,7 +1699,12 @@ same rule for the clock.
 **Reading a key changes the terminal.** The terminal stops collecting a line
 before it gives the program anything, and stops showing what is typed. The host
 puts the terminal back when the program ends, for all three ways a program can
-end: the last statement, an error, and `exit`.
+end: the last statement, an error, and `exit`. It does so too when a signal ends
+the program, except for a signal that no program can handle.
+
+`input` reads a line in the ordinary way after a key was read: the terminal
+shows what is typed. Keys and lines come from the same input in the order in
+which they arrive, so neither one loses what the other did not take.
 
 > **Warning.** While a program reads keys, **Control-C does not stop it**. The
 > terminal gives `"ctrl+c"` to the program instead. A program that reads keys in
