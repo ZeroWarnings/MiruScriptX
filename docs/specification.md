@@ -696,6 +696,11 @@ An array can contain itself. A map can contain itself.
 A value that nests very deeply, but does not contain itself, also gives these
 results at a limit. Section 9 gives the limit.
 
+A value can hold the same array, map, string, or error in many places. After the
+text of such repeats comes to 100000000 bytes, each further repeat is written as
+`[...]`, `{...}`, or `...`. A value that holds each part one time is always
+written in full.
+
 ```
 let a = []
 push(a, a)
@@ -1784,11 +1789,22 @@ limit below was reached by a test program.
 | Nesting for comparing and printing | 256 | `value is nested too deeply to compare` |
 | Nesting in the source text | 1000 | `the program is nested too deeply` |
 | Length of one expression | 10000 | `the expression is too long` |
+| Values in the result of `range` | 50000000 | `range would build an array of more than 50000000 values` |
+| Bytes in the result of `replace` and `join` | 500000000 | `<name> would build a string longer than 500000000 bytes` |
 | Hexadecimal digits in `\u{...}` | 6 | `escape sequence '\u{...}' takes at most 6 hexadecimal digits` |
 | Shift width | 0 to 63 | `shift width must be from 0 to 63 but got <n>` |
 | Exit code | 0 to 255 | `exit code must be from 0 to 255 but got <n>` |
 
 The value stack has no limit. Only the call depth stops recursion.
+
+**The language has no limit for memory.** The limits on `range`, `replace`, and
+`join` refuse one call that asks for too much. A loop that makes a string or an
+array longer with no end, or a `read_file` of a device that has no end, uses
+memory until the operating system stops the program.
+
+The language also has no limit for a chain of imports, where each module imports
+the next one. A chain of many thousand modules can stop the process with no
+message.
 
 The three nesting limits count different things, and none of them follows from
 another.
