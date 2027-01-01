@@ -72,18 +72,33 @@ fn dispatch() -> ExitCode {
                     usage_error("the 'repl' command takes no arguments")
                 }
             }
-            "--version" | "-v" => {
-                println!("miru {}", miruscriptx::VERSION);
-                ExitCode::SUCCESS
-            }
-            "--help" | "-h" => {
-                println!("MiruScriptX {}", miruscriptx::VERSION);
-                println!();
-                println!("{USAGE}");
-                ExitCode::SUCCESS
-            }
+            "--version" | "-v" => write_out(&format!("miru {}\n", miruscriptx::VERSION)),
+            "--help" | "-h" => write_out(&format!(
+                "MiruScriptX {}\n\n{USAGE}\n",
+                miruscriptx::VERSION
+            )),
             other => usage_error(&format!("unknown command '{other}'")),
         },
+    }
+}
+
+/// Write what a command produced, and give back the code for it.
+///
+/// `print!` stops the process with a panic when nothing reads the output. That
+/// is the ordinary end of `miru fmt big.miru | head`, so it stops with no
+/// message here, as it does for a program in [`report`].
+fn write_out(text: &str) -> ExitCode {
+    use std::io::Write;
+
+    let mut out = std::io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            if err.kind() != std::io::ErrorKind::BrokenPipe {
+                eprintln!("miru: cannot write the output: {err}");
+            }
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -311,8 +326,7 @@ fn fmt_file(args: &[String]) -> ExitCode {
             }
         }
     } else {
-        print!("{formatted}");
-        ExitCode::SUCCESS
+        write_out(&formatted)
     }
 }
 
@@ -411,6 +425,8 @@ fn fill(
 /// The report is the part that matters: a rename is something the tool can
 /// finish, and the notes are the part it deliberately will not touch.
 fn migrate_file(args: &[String]) -> ExitCode {
+    use std::fmt::Write;
+
     let mut write = false;
     let mut path: Option<&str> = None;
     for arg in args {
@@ -449,10 +465,11 @@ fn migrate_file(args: &[String]) -> ExitCode {
     };
 
     if migration.is_empty() {
-        println!("{path}: nothing to change for version 2.0");
-        return ExitCode::SUCCESS;
+        return write_out(&format!("{path}: nothing to change for version 2.0\n"));
     }
 
+    // Collected first, so that the whole report goes out in one place.
+    let mut text = String::new();
     if !migration.renames.is_empty() {
         let count = migration.renames.len();
         if write {
@@ -460,15 +477,17 @@ fn migrate_file(args: &[String]) -> ExitCode {
                 eprintln!("miru: cannot write '{path}': {err}");
                 return ExitCode::FAILURE;
             }
-            println!("{path}: renamed {}", plural(count, "name", "names"));
+            let _ = writeln!(text, "{path}: renamed {}", plural(count, "name", "names"));
         } else {
-            println!(
+            let _ = writeln!(
+                text,
                 "{path}: {} version 2.0 reserves. Run 'miru migrate -w {path}' to rename them.",
                 plural(count, "name that", "names that")
             );
         }
         for rename in &migration.renames {
-            println!(
+            let _ = writeln!(
+                text,
                 "  {} -> {}   {}",
                 rename.from,
                 rename.to,
@@ -479,18 +498,19 @@ fn migrate_file(args: &[String]) -> ExitCode {
 
     if !migration.notes.is_empty() {
         if !migration.renames.is_empty() {
-            println!();
+            text.push('\n');
         }
-        println!(
+        let _ = writeln!(
+            text,
             "{path}: {} version 2.0 gives a different meaning. No tool can decide these.",
             plural(migration.notes.len(), "place where", "places where")
         );
         for note in &migration.notes {
-            println!("  line {}: {}", note.line, note.message);
+            let _ = writeln!(text, "  line {}: {}", note.line, note.message);
         }
     }
 
-    ExitCode::SUCCESS
+    write_out(&text)
 }
 
 /// "1 name" or "3 names", with the caller supplying both spellings so the rule
@@ -530,10 +550,7 @@ fn disasm_file(args: &[String]) -> ExitCode {
     };
 
     match miruscriptx::disassemble_source(&source) {
-        Ok(listing) => {
-            print!("{listing}");
-            ExitCode::SUCCESS
-        }
+        Ok(listing) => write_out(&listing),
         Err(err) => {
             eprintln!("miru: {}", err.render(&source));
             ExitCode::FAILURE

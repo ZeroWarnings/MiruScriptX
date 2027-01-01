@@ -2066,3 +2066,21 @@ fn a_program_stops_when_its_output_closes() {
         );
     }
 }
+
+/// The commands that only write text stop the same way a program does.
+#[cfg(unix)]
+#[test]
+fn a_command_stops_quietly_when_its_output_closes() {
+    for args in [
+        &["--help"][..],
+        &["--version"],
+        &["fmt", "examples/fib.miru"],
+        &["disasm", "examples/fib.miru"],
+        &["migrate", "examples/fib.miru"],
+        &["repl"],
+    ] {
+        let output = run_into_a_closed_pipe(args);
+        assert_eq!(output.status.code(), Some(1), "for {args:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "for {args:?}");
+    }
+}

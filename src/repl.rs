@@ -9,17 +9,20 @@ use rustyline::DefaultEditor;
 use miruscriptx::value::Value;
 use miruscriptx::Session;
 
-use crate::RealClock;
+use crate::{closed_output, write_out, RealClock};
 
 /// Start the REPL. It reads a line (or a multi-line block) at a time, runs it,
 /// and echoes the value of each expression. State persists across inputs, so
 /// variables and functions you define stay available. Line editing and history
 /// come from rustyline.
 pub fn run() -> ExitCode {
-    println!(
-        "MiruScriptX {} REPL. Press Ctrl-D to exit.",
+    let banner = format!(
+        "MiruScriptX {} REPL. Press Ctrl-D to exit.\n",
         miruscriptx::VERSION
     );
+    if write_out(&banner) != ExitCode::SUCCESS {
+        return ExitCode::FAILURE;
+    }
 
     let mut editor = match DefaultEditor::new() {
         Ok(editor) => editor,
@@ -62,7 +65,9 @@ pub fn run() -> ExitCode {
                 // Record the input so the up arrow recalls it, this session and
                 // future ones.
                 let _ = editor.add_history_entry(source.trim_end());
-                evaluate(&mut session, &source);
+                if let Some(code) = evaluate(&mut session, &source) {
+                    break code;
+                }
             }
             // Ctrl-C discards the current (possibly multi-line) input.
             Err(ReadlineError::Interrupted) => buffer.clear(),
@@ -91,16 +96,23 @@ fn history_path() -> Option<PathBuf> {
 
 /// Run one complete input, echoing the value it produced or reporting the error
 /// it raised. Either way the session stays usable for the next input.
-fn evaluate(session: &mut Session, source: &str) {
+///
+/// Gives a code when the session is over, which it is when nothing reads what
+/// it writes.
+fn evaluate(session: &mut Session, source: &str) -> Option<ExitCode> {
     match session.eval(source) {
+        // A statement such as `let x = 1` yields nil, and echoing that on
+        // every input would be noise.
+        Ok(Value::Nil) => None,
         Ok(value) => {
-            // A statement such as `let x = 1` yields nil, and echoing that on
-            // every input would be noise.
-            if !matches!(value, Value::Nil) {
-                println!("{}", value.repr());
-            }
+            let code = write_out(&format!("{}\n", value.repr()));
+            (code != ExitCode::SUCCESS).then_some(code)
         }
-        Err(err) => eprintln!("{}", err.render(source)),
+        Err(err) if closed_output(&err) => Some(ExitCode::FAILURE),
+        Err(err) => {
+            eprintln!("{}", err.render(source));
+            None
+        }
     }
 }
 
