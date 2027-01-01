@@ -340,7 +340,36 @@ pub fn run_capture_all_with(
     input: &[&str],
     host: Host,
 ) -> Result<Capture, Vec<MiruError>> {
-    let program = parse_program_all(source)?;
+    let (captured, errors) = run_capture_with_errors(source, input, host);
+    if errors.is_empty() {
+        Ok(captured)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Like [`run_capture_all_with`], and keeps what a program printed before it
+/// failed.
+///
+/// A terminal shows that text above the error, and a page should do the same.
+/// The list of errors is empty when the program ran. The code is 1 when it
+/// failed, as it is for the binary.
+pub fn run_capture_with_errors(
+    source: &str,
+    input: &[&str],
+    host: Host,
+) -> (Capture, Vec<MiruError>) {
+    let program = match parse_program_all(source) {
+        Ok(program) => program,
+        Err(errors) => {
+            let nothing = Capture {
+                out: String::new(),
+                err: String::new(),
+                code: 1,
+            };
+            return (nothing, errors);
+        }
+    };
     let out = Rc::new(RefCell::new(Vec::<u8>::new()));
     let err = Rc::new(RefCell::new(Vec::<u8>::new()));
     let mut vm = vm::Vm::with_output(Box::new(SharedBuffer(Rc::clone(&out))));
@@ -358,9 +387,9 @@ pub fn run_capture_all_with(
         code,
     };
     match (result, vm.exit_code()) {
-        (_, Some(code)) => Ok(captured(code)),
-        (Ok(_), None) => Ok(captured(0)),
-        (Err(error), None) => Err(vec![error]),
+        (_, Some(code)) => (captured(code), Vec::new()),
+        (Ok(_), None) => (captured(0), Vec::new()),
+        (Err(error), None) => (captured(1), vec![error]),
     }
 }
 

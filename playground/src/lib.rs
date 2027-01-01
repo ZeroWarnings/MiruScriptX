@@ -25,12 +25,14 @@ use wasm_bindgen::prelude::*;
 /// The result of running, formatting, or disassembling a program.
 ///
 /// `ok` distinguishes the two cases; `text` is the program's output when `ok`
-/// and the rendered error otherwise. Keeping the error as rendered text rather
+/// and the rendered error otherwise. `printed` is what a program wrote before
+/// that error. Keeping the error as rendered text rather
 /// than a code and a message means the page shows the same caret and call trace
 /// the terminal does, without reimplementing the layout in JavaScript.
 #[wasm_bindgen]
 pub struct Outcome {
     ok: bool,
+    printed: String,
     text: String,
     diagnostics: String,
     code: i32,
@@ -52,6 +54,13 @@ impl Outcome {
     #[wasm_bindgen(getter)]
     pub fn text(&self) -> String {
         self.text.clone()
+    }
+
+    /// What the program printed before the error in `text` ended it. Empty for
+    /// a program that ran, because `text` is its output then.
+    #[wasm_bindgen(getter)]
+    pub fn printed(&self) -> String {
+        self.printed.clone()
     }
 
     /// What `eprint` wrote. Empty unless the program complained about
@@ -76,6 +85,7 @@ impl Outcome {
     fn succeeded(text: String) -> Outcome {
         Outcome {
             ok: true,
+            printed: String::new(),
             text,
             diagnostics: String::new(),
             code: 0,
@@ -85,6 +95,7 @@ impl Outcome {
     fn ran(captured: miruscriptx::Capture) -> Outcome {
         Outcome {
             ok: true,
+            printed: String::new(),
             text: captured.out,
             diagnostics: captured.err,
             code: captured.code,
@@ -105,6 +116,7 @@ impl Outcome {
         let text: Vec<String> = errors.iter().map(|error| error.render(source)).collect();
         Outcome {
             ok: false,
+            printed: String::new(),
             text: text.join("\n\n"),
             diagnostics: String::new(),
             code: 1,
@@ -165,9 +177,14 @@ pub fn run(source: &str) -> Outcome {
         // with a sentence rather than failing in a way the reader cannot read.
         ..miruscriptx::Host::none()
     };
-    match miruscriptx::run_capture_all_with(source, &[], host) {
-        Ok(captured) => Outcome::ran(captured),
-        Err(errors) => Outcome::all_failed(&errors, source),
+    let (captured, errors) = miruscriptx::run_capture_with_errors(source, &[], host);
+    if errors.is_empty() {
+        return Outcome::ran(captured);
+    }
+    Outcome {
+        printed: captured.out,
+        diagnostics: captured.err,
+        ..Outcome::all_failed(&errors, source)
     }
 }
 
@@ -520,6 +537,26 @@ mod tests {
         let outcome = run("print(\"hi\")\nprint(1 + 2)");
         assert!(outcome.ok);
         assert_eq!(outcome.text, "hi\n3\n");
+    }
+
+    /// A terminal shows what a program printed before it failed, and so does the
+    /// page.
+    #[test]
+    fn a_failing_program_keeps_what_it_printed() {
+        let outcome = run("print(\"one\")\neprint(\"two\")\nprint(1 / 0)");
+        assert!(!outcome.ok());
+        assert_eq!(outcome.printed(), "one\n");
+        assert_eq!(outcome.diagnostics(), "two\n");
+        assert!(outcome.text().starts_with("error"), "{}", outcome.text());
+        assert!(!outcome.text().contains("one"), "{}", outcome.text());
+        assert_eq!(outcome.exit_code(), 1);
+
+        // Nothing is shown two times for a program that ran.
+        let outcome = run("print(\"one\")");
+        assert_eq!(
+            (outcome.printed(), outcome.text()),
+            (String::new(), "one\n".to_string())
+        );
     }
 
     /// A program with several syntax errors shows all of them, not the first.

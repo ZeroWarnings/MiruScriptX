@@ -540,7 +540,9 @@ main {
   white-space: pre;
 }
 
-#output.failed {
+/* An error alone, and an error under what the program printed before it. */
+#output.failed,
+#output .error {
   color: var(--error);
 }
 

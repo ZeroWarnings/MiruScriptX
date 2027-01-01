@@ -111,18 +111,19 @@ function syncScroll() {
 }
 
 /**
- * Show an outcome, marking failure so the styling can distinguish it.
+ * Show an outcome, marking an error so the styling can distinguish it.
  *
- * A program has two streams and may stop with a code. `failed` means an error
- * ended the run, not that the code was non-zero: a program that exits 2 has
- * produced real output and should not be painted as a crash.
+ * A program has two streams and may stop with a code. An error comes last, in
+ * an element of its own: what the program printed before it is real output. A
+ * program that exits 2 has no error, and is not painted as a crash.
  */
 function show(outcome) {
   output.textContent = "";
-  output.classList.toggle("failed", !outcome.ok);
+  output.classList.remove("failed");
 
-  if (outcome.text) {
-    output.append(outcome.text);
+  const printed = outcome.ok ? outcome.text : outcome.printed;
+  if (printed) {
+    output.append(printed);
   }
   const notes = outcome.diagnostics ?? "";
   if (notes) {
@@ -131,8 +132,14 @@ function show(outcome) {
     stream.textContent = notes;
     output.append(stream);
   }
+  if (!outcome.ok) {
+    const error = document.createElement("span");
+    error.className = "error";
+    error.textContent = outcome.text;
+    output.append(error);
+  }
   const code = outcome.exit_code ?? 0;
-  if (code !== 0) {
+  if (outcome.ok && code !== 0) {
     const note = document.createElement("span");
     note.className = "exit";
     note.textContent = `\nthe program stopped with code ${code}\n`;
