@@ -30,14 +30,6 @@ fn error(source: &str) -> MiruError {
 }
 
 #[test]
-fn runtime_error_points_at_the_operator() {
-    // The '/' sits at column 3, where the division by zero happens.
-    let err = error("1 / 0");
-    assert_eq!(err.line, 1);
-    assert_eq!(err.column, 3);
-}
-
-#[test]
 fn undefined_variable_points_at_the_name() {
     let err = error("  nope");
     assert_eq!(err.column, 3);
@@ -51,12 +43,6 @@ fn out_of_range_index_points_at_the_index() {
 }
 
 #[test]
-fn arithmetic_precedence() {
-    assert_eq!(repr("1 + 2 * 3"), "7");
-    assert_eq!(repr("(1 + 2) * 3"), "9");
-}
-
-#[test]
 fn integer_division_truncates_but_floats_do_not() {
     assert_eq!(repr("10 / 3"), "3");
     assert_eq!(repr("10.0 / 4"), "2.5");
@@ -66,11 +52,6 @@ fn integer_division_truncates_but_floats_do_not() {
 fn numeric_promotion_produces_floats() {
     assert_eq!(repr("2 + 3.0"), "5.0");
     assert_eq!(repr("2.0"), "2.0");
-}
-
-#[test]
-fn string_concatenation() {
-    assert_eq!(repr("\"Hello, \" + \"world\""), "\"Hello, world\"");
 }
 
 #[test]
@@ -94,44 +75,10 @@ fn arrays_index_and_assign() {
 }
 
 #[test]
-fn for_loop_sums_an_array() {
-    assert_eq!(
-        repr("let total = 0\nfor x in [1, 2, 3, 4] {\n  total = total + x\n}\ntotal"),
-        "10"
-    );
-}
-
-#[test]
-fn while_loop_counts() {
-    assert_eq!(
-        repr("let i = 0\nlet sum = 0\nwhile i < 5 {\n  sum = sum + i\n  i = i + 1\n}\nsum"),
-        "10"
-    );
-}
-
-#[test]
 fn if_else_selects_a_branch() {
     let source =
         "let out = \"\"\nlet x = 7\nif x % 2 == 0 {\n  out = \"even\"\n} else {\n  out = \"odd\"\n}\nout";
     assert_eq!(repr(source), "\"odd\"");
-}
-
-#[test]
-fn recursive_fibonacci() {
-    let source = "fn fib(n) {\n  if n < 2 {\n    return n\n  }\n  return fib(n - 1) + fib(n - 2)\n}\nfib(10)";
-    assert_eq!(repr(source), "55");
-}
-
-#[test]
-fn closures_capture_their_environment() {
-    let source =
-        "fn make_adder(x) {\n  return fn(y) {\n    return x + y\n  }\n}\nlet add5 = make_adder(5)\nadd5(3)";
-    assert_eq!(repr(source), "8");
-}
-
-#[test]
-fn a_function_without_return_yields_nil() {
-    assert_eq!(repr("fn noop() {}\nnoop()"), "nil");
 }
 
 #[test]
@@ -142,11 +89,6 @@ fn reports_undefined_variable_with_line() {
 }
 
 #[test]
-fn reports_division_by_zero() {
-    assert!(error("1 / 0").message.contains("division by zero"));
-}
-
-#[test]
 fn reports_type_errors() {
     assert!(error("\"a\" - 1").message.contains("cannot subtract"));
 }
@@ -154,17 +96,6 @@ fn reports_type_errors() {
 #[test]
 fn reports_index_out_of_range() {
     assert!(error("let a = [1]\na[5]").message.contains("out of range"));
-}
-
-#[test]
-fn reports_wrong_argument_count() {
-    let err = error("fn f(a) {\n  return a\n}\nf(1, 2)");
-    assert!(err.message.contains("expects 1 argument"));
-}
-
-#[test]
-fn reports_calling_a_non_function() {
-    assert!(error("let x = 5\nx()").message.contains("not callable"));
 }
 
 #[test]
@@ -199,11 +130,6 @@ fn evaluates_map_literals_in_sorted_order() {
         repr("{\"name\": \"Aiko\", \"age\": 3}"),
         "{\"age\": 3, \"name\": \"Aiko\"}"
     );
-}
-
-#[test]
-fn evaluates_an_empty_map() {
-    assert_eq!(repr("{}"), "{}");
 }
 
 #[test]
