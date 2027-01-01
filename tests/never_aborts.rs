@@ -73,7 +73,7 @@ fn program(rng: &mut Rng) -> String {
     let width = *rng.pick(&[0, 1, 3, 60000]);
     let count = *rng.pick(&[1, 10, 5000, 200000]);
 
-    match rng.below(17) {
+    match rng.below(19) {
         // Nesting the parser descends through.
         0 => format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
         1 => format!("{}1{}", "(".repeat(depth), ")".repeat(depth)),
@@ -113,6 +113,25 @@ fn program(rng: &mut Rng) -> String {
                 " + 1".repeat(depth.min(9000))
             )
         }),
+        // A `match` whose arm declares a local, run many times. A local that
+        // stays on the stack moves every value that comes after it.
+        16 => format!(
+            "fn f(n) {{\n  let t = 0\n  for i in range(0, {}) {{\n    match i % 3 {{\n      \
+             0 {{ let a = i; let g = fn() {{ return a }}; t = t + g() }}\n      \
+             1 {{ let [b, c] = [i, n]; t = t + b - c }}\n      else {{ }}\n    }}\n  }}\n  \
+             return t\n}}\nf({depth})",
+            count.min(5000)
+        ),
+        // A `match` as a part of a larger expression, in an array, a call, and
+        // a sum, with each one inside the one before it.
+        17 => {
+            let mut source = String::from("1");
+            for _ in 0..depth.min(300) {
+                source =
+                    format!("[2, len([3, match 1 {{ 1 {{ {source} }} else {{ 0 }} }}]) + 1][1]");
+            }
+            source
+        }
         // Nested function literals, where two separate limits have to meet.
         _ => {
             let mut source = String::from("0");
@@ -206,6 +225,17 @@ fn the_known_failures_are_within_reach_of_the_generator() {
         // An interpolated string became a tree with one level for each part,
         // which the limit on the length of an expression did not see.
         format!("let a = 1\nlen(f\"{}\")", "{a}".repeat(100_000)),
+        // A long sum in each of many nested functions: each is below the limit
+        // on the length, and the tree for all of them is not.
+        (0..20).fold(String::from("1"), |inner, _| {
+            format!("(fn() {{ return {inner} }})(){}", " + 1".repeat(9000))
+        }),
+        // An arm of a `match` left its local on the stack, and a `match` in a
+        // larger expression read the wrong value as its subject.
+        "fn f(n) {\n  match n {\n    1 { let a = 10; print(a) }\n    \
+         2 { let b = 20; print(b) }\n    else { }\n  }\n  return n\n}\n\
+         print([f(1), f(2), match f(2) { 2 { 5 } else { 6 } }])"
+            .to_string(),
     ];
 
     for (n, source) in known.iter().enumerate() {
