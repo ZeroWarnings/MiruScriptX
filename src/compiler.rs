@@ -101,29 +101,21 @@ impl<'g> Compiler<'g> {
     /// expression, which is what the REPL echoes.
     ///
     /// Compiles into the root module. A module of its own is what an imported
-    /// file gets, through [`Compiler::compile_module`].
+    /// file gets, through [`Compiler::compile_file`].
     pub fn compile(
         program: &[Stmt],
         globals: &'g mut Globals,
     ) -> Result<Rc<CompiledFunction>, MiruError> {
-        Compiler::compile_module(program, globals, ROOT_MODULE)
+        Compiler::compile_file(program, globals, ROOT_MODULE, None)
     }
 
-    /// Compile a program whose global names resolve against `module`.
+    /// Compile a program whose global names resolve against `module`, recording
+    /// the path every function in it came from.
     ///
     /// Two modules can define the same name without colliding, because a slot
     /// is handed out per module rather than per name. Slots stay globally
     /// unique, so nothing about running the result changes: `GetGlobal` is the
     /// same indexed read either way.
-    pub fn compile_module(
-        program: &[Stmt],
-        globals: &'g mut Globals,
-        module: ModuleId,
-    ) -> Result<Rc<CompiledFunction>, MiruError> {
-        Compiler::compile_file(program, globals, module, None)
-    }
-
-    /// Compile a module, recording the path every function in it came from.
     ///
     /// The path rides on each [`CompiledFunction`] rather than being looked up
     /// later, because a module's functions outlive the import that created
