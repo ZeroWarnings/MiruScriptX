@@ -632,6 +632,12 @@ fn binary_symbol(op: BinaryOp) -> &'static str {
 /// Render a float literal so it always carries a decimal point and reparses to
 /// the same value, matching how the runtime prints floats.
 fn fmt_float(f: f64) -> String {
+    // A literal past the range of a float lexes to infinity, which has no
+    // spelling of its own. The shortest power of ten past the range does the
+    // same, and `inf.0` would be a field of a variable nobody has.
+    if f.is_infinite() {
+        return format!("1{}.0", "0".repeat(f64::MAX_10_EXP as usize + 1));
+    }
     let text = f.to_string();
     if text.contains(['.', 'e', 'E']) {
         text
@@ -754,6 +760,14 @@ mod tests {
             fmt("import  \"./a.miru\"  as   a"),
             "import \"./a.miru\" as a\n"
         );
+    }
+
+    #[test]
+    fn a_float_past_the_range_survives_a_reprint() {
+        let source = format!("{}.0", "9".repeat(400));
+        let formatted = fmt(&source);
+        assert_eq!(program(&formatted), program(&source));
+        assert_eq!(fmt(&formatted), formatted);
     }
 
     #[test]
