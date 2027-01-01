@@ -484,16 +484,17 @@ impl Lexer {
         }
     }
 
-    fn read_identifier(&mut self, line: usize, column: usize) -> Token {
+    /// The letters, digits, and underscores from here on, which can be none.
+    fn read_name(&mut self) -> String {
         let start = self.pos;
-        while let Some(c) = self.peek() {
-            if c == '_' || c.is_alphanumeric() {
-                self.advance();
-            } else {
-                break;
-            }
+        while self.peek().is_some_and(|c| c == '_' || c.is_alphanumeric()) {
+            self.advance();
         }
-        let text: String = self.chars[start..self.pos].iter().collect();
+        self.chars[start..self.pos].iter().collect()
+    }
+
+    fn read_identifier(&mut self, line: usize, column: usize) -> Token {
+        let text = self.read_name();
         // Version 1 read every word in `RESERVED_WORDS` as a name, and this
         // mode reads them the same way so `miru migrate` can still open the
         // files it exists to fix. It comes before the table rather than after
@@ -582,15 +583,7 @@ impl Lexer {
                     }
                     let name_line = self.line;
                     let name_column = self.column();
-                    let start = self.pos;
-                    while let Some(c) = self.peek() {
-                        if c == '_' || c.is_alphanumeric() {
-                            self.advance();
-                        } else {
-                            break;
-                        }
-                    }
-                    let name: String = self.chars[start..self.pos].iter().collect();
+                    let name = self.read_name();
                     if name.is_empty() {
                         return Err(MiruError::with_column(
                             name_line,
