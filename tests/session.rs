@@ -104,7 +104,7 @@ fn printed_output_accumulates_across_inputs() {
     let mut session = Session::with_output(Box::new(Shared(std::rc::Rc::clone(&buffer))));
     eval(&mut session, "print(\"first\")");
     eval(&mut session, "let n = 2\nprint(\"second\", n)");
-    session.flush();
+    session.flush().expect("a buffer takes everything");
 
     let printed = String::from_utf8(buffer.borrow().clone()).expect("utf-8");
     assert_eq!(printed, "first\nsecond 2\n");
@@ -148,4 +148,52 @@ fn a_traced_error_does_not_leak_into_the_next_input() {
 
     // The session is still usable.
     assert_eq!(eval(&mut session, "1 + 1"), "ok 2");
+}
+
+/// An output that takes `room` bytes and then reports a full disk, one time for
+/// each write.
+struct Full {
+    room: usize,
+}
+
+impl std::io::Write for Full {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.len() > self.room {
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
+        self.room -= buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Text that did not arrive is an error that says so, and `try` cannot hide it.
+#[test]
+fn a_write_that_fails_stops_the_program() {
+    let errors = miruscriptx::run_source(
+        "print(1)\nlet r = try print(\"too long\")\nexit(0)",
+        Box::new(Full { room: 2 }),
+        miruscriptx::Host::none(),
+    )
+    .expect_err("the output is full");
+    assert_eq!(errors.len(), 1);
+    assert!(
+        errors[0].message.starts_with("cannot write the output: "),
+        "the message was {:?}",
+        errors[0].message
+    );
+    assert_eq!(errors[0].line, 2);
+    assert_eq!(errors[0].output, Some(std::io::ErrorKind::StorageFull));
+}
+
+/// A session goes on after a failed write, as it does after any other error.
+#[test]
+fn a_session_goes_on_after_a_write_that_fails() {
+    let mut session = Session::with_output(Box::new(Full { room: 2 }));
+    assert!(eval(&mut session, "print(\"too long\")").starts_with("err cannot write"));
+    assert_eq!(eval(&mut session, "1 + 1"), "ok 2");
+    assert_eq!(eval(&mut session, "print(1)"), "ok nil");
 }

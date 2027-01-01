@@ -188,14 +188,17 @@ pub fn run_source_from(
     // because the run was followed by `?`. An exit makes it matter more, since
     // an exit leaves the loop as an error and would otherwise lose the output
     // it was reporting.
-    vm.flush();
-    match (result, vm.exit_code()) {
+    let flushed = vm.flush();
+    match (result, vm.exit_code(), flushed) {
+        (Err(error), None, _) => Err(vec![error]),
+        // The text the program printed did not arrive, so neither its end nor
+        // its `exit(0)` is a success.
+        (_, _, Err(error)) => Err(vec![error]),
         // A program that asked to stop has not failed, whatever error carried
         // it out of the dispatch loop. The code is read before the error, or a
         // plain `exit(0)` would be reported as a failure.
-        (_, Some(code)) => Ok(code),
-        (Ok(_), None) => Ok(0),
-        (Err(error), None) => Err(vec![error]),
+        (_, Some(code), Ok(())) => Ok(code),
+        (Ok(_), None, Ok(())) => Ok(0),
     }
 }
 
@@ -248,14 +251,16 @@ impl Session {
     /// state, returning the value of its final expression (or `nil`).
     pub fn eval(&mut self, source: &str) -> Result<value::Value, MiruError> {
         let program = parse_program(source)?;
-        let value = self.vm.run(&program)?;
-        self.vm.flush();
+        let result = self.vm.run(&program);
+        let flushed = self.vm.flush();
+        let value = result?;
+        flushed?;
         Ok(value)
     }
 
     /// Flush anything the session has buffered.
-    pub fn flush(&mut self) {
-        self.vm.flush();
+    pub fn flush(&mut self) -> Result<(), MiruError> {
+        self.vm.flush()
     }
 }
 
@@ -328,8 +333,9 @@ pub fn run_capture_all_with(
     host.give_to(&mut vm);
     let result = vm.run(&program);
     // Flushed before either arm returns, and the code read before the error is
-    // reported, for the same reasons as `run_source_from`.
-    vm.flush();
+    // reported, for the same reasons as `run_source_from`. A buffer in memory
+    // takes everything, so there is no failure to look at.
+    let _ = vm.flush();
     let captured = |code: i32| Capture {
         out: String::from_utf8_lossy(out.borrow().as_slice()).into_owned(),
         err: String::from_utf8_lossy(err.borrow().as_slice()).into_owned(),
@@ -495,6 +501,12 @@ pub struct MiruError {
     /// file, and whoever renders it holds the importing file's source. Naming
     /// the file is what stops a caret being drawn on an unrelated line.
     pub file: Option<String>,
+    /// Why the host could not take the program's output, when that is what this
+    /// error is.
+    ///
+    /// The kind and not only a message, because a pipe that somebody closed on
+    /// purpose is not something to tell that person about.
+    pub output: Option<std::io::ErrorKind>,
 }
 
 impl MiruError {
@@ -516,6 +528,7 @@ impl MiruError {
             trace: Vec::new(),
             fatal: false,
             file: None,
+            output: None,
         }
     }
 

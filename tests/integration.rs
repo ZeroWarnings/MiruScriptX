@@ -2009,3 +2009,60 @@ fn a_part_of_the_install_script_does_not_run() {
     }
     assert!(tested > 50, "only {tested} places to cut were found");
 }
+
+/// Run `miru` with a standard output that nothing reads, as `| head -1` leaves
+/// it once `head` has what it wants.
+///
+/// The program gets ten seconds. One that does not see the closed output can
+/// have no end, and the test must fail then and not wait.
+#[cfg(unix)]
+fn run_into_a_closed_pipe(args: &[&str]) -> std::process::Output {
+    use std::process::Stdio;
+
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let mut child = miru()
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to launch the miru binary");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while child.try_wait().expect("the status").is_none() {
+        if std::time::Instant::now() > end {
+            child.kill().expect("the program stops");
+            child.wait().expect("the program ends");
+            panic!("{args:?} did not stop when its output closed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    child.wait_with_output().expect("the output")
+}
+
+/// **A program stops when nothing reads its output any more.**
+///
+/// There is no message, because the person who closed the pipe did it on
+/// purpose. The code is not zero, because the program did not do all its work.
+#[cfg(unix)]
+#[test]
+fn a_program_stops_when_its_output_closes() {
+    for source in [
+        "while true { print(1) }",
+        // `try` cannot hide it, or this loop would have no end either.
+        "while true { let r = try print(1) }",
+        // `exit(0)` comes after work that nobody received.
+        "print(1)\nexit(0)",
+        // The text of `input` is output too. It has no newline, so only the
+        // last flush can find the fault.
+        "input(\"name: \")",
+    ] {
+        let output = run_into_a_closed_pipe(&["-e", source]);
+        assert_eq!(output.status.code(), Some(1), "for {source:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "",
+            "for {source:?}"
+        );
+    }
+}

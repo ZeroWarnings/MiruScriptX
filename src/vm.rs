@@ -165,6 +165,9 @@ pub struct Vm {
     /// that slot leaves the stack.
     open_upvalues: Vec<(usize, Rc<RefCell<Upvalue>>)>,
     out: Box<dyn Write>,
+    /// Why `out` refused the last text, until the call that wrote it reports
+    /// it.
+    output_error: Option<std::io::Error>,
     /// Where diagnostics go. Standard error in the binary, a buffer in tests.
     ///
     /// A separate sink rather than a flag on `out`, because the point of the
@@ -217,11 +220,17 @@ impl Default for Vm {
 }
 
 impl Output for Vm {
+    /// The first failure stays here, and the call that wrote reports it. After
+    /// it nothing more goes out, or the output could have a hole in it.
     fn write(&mut self, text: &str) {
-        let _ = self.out.write_all(text.as_bytes());
+        if self.output_error.is_none() {
+            self.output_error = self.out.write_all(text.as_bytes()).err();
+        }
     }
 
     fn write_error(&mut self, text: &str) {
+        // A failure here has nowhere to go: this is the stream that reports
+        // failures.
         let _ = self.err.write_all(text.as_bytes());
     }
 
@@ -246,6 +255,7 @@ impl Vm {
             frames: Vec::new(),
             open_upvalues: Vec::new(),
             out,
+            output_error: None,
             err: Box::new(std::io::stderr()),
             input: Box::new(EmptyInput),
             system: Box::new(NoSystem),
@@ -322,9 +332,12 @@ impl Vm {
     }
 
     /// Flush any buffered output.
-    pub fn flush(&mut self) {
-        let _ = self.out.flush();
+    ///
+    /// The error is for text that a program printed and that did not arrive.
+    /// It has no position, because the program is past the call that wrote it.
+    pub fn flush(&mut self) -> Result<(), MiruError> {
         let _ = self.err.flush();
+        self.out.flush().map_err(|err| output_failed(err, 0, 0))
     }
 
     /// Compile a program and run it, returning the value of its final
@@ -1326,6 +1339,11 @@ impl Vm {
         };
         self.line = saved_line;
         self.column = saved_column;
+        // Before anything else, because the result of a call that could not
+        // write is not a result.
+        if let Some(err) = self.output_error.take() {
+            return Err(output_failed(err, line, column));
+        }
         // An error raised after the program asked to exit is the unwinding of
         // that exit, and `try` must not catch it. The condition is the recorded
         // code rather than the message, so this needs no agreement with what
@@ -1925,6 +1943,17 @@ fn index_set(
     }
 }
 
+/// The error for output that a host could not take.
+///
+/// `try` does not catch it. A program that went on would do work that nobody
+/// receives, and a loop that prints would have no end.
+fn output_failed(err: std::io::Error, line: usize, column: usize) -> MiruError {
+    let message = format!("cannot write the output: {err}");
+    let mut error = MiruError::with_column(line, column, message).as_fatal();
+    error.output = Some(err.kind());
+    error
+}
+
 /// Build a runtime error at the source position of the byte at `offset`.
 /// Tag an error with the module it came from, unless a deeper one already did.
 ///
@@ -2283,7 +2312,7 @@ mod tests {
 
         vm.write("to stdout\n");
         vm.write_error("to stderr\n");
-        vm.flush();
+        vm.flush().expect("the buffers take it");
 
         assert_eq!(String::from_utf8_lossy(&out.borrow()), "to stdout\n");
         assert_eq!(String::from_utf8_lossy(&err.borrow()), "to stderr\n");

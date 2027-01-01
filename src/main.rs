@@ -188,7 +188,14 @@ fn eval_source(args: &[String]) -> ExitCode {
 /// after another, with a count at the end so the reader knows the list is
 /// complete rather than cut off by their terminal. Only a syntax error can be
 /// more than one: a run stops at the first thing that goes wrong.
+///
+/// A closed output prints nothing. `| head -1` closes it when it has its line,
+/// and that is not a fault of anybody. The code still says that the program did
+/// not do all its work.
 fn report(errors: &[miruscriptx::MiruError], source: &str) -> ExitCode {
+    if errors.iter().any(closed_output) {
+        return ExitCode::FAILURE;
+    }
     for error in errors {
         eprintln!("miru: {}", error.render(source));
     }
@@ -196,6 +203,11 @@ fn report(errors: &[miruscriptx::MiruError], source: &str) -> ExitCode {
         eprintln!("miru: {} errors", errors.len());
     }
     ExitCode::FAILURE
+}
+
+/// Whether an error says that nothing reads the output any more.
+fn closed_output(error: &miruscriptx::MiruError) -> bool {
+    error.output == Some(std::io::ErrorKind::BrokenPipe)
 }
 
 fn run_file(args: &[String]) -> ExitCode {
