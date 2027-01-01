@@ -1087,7 +1087,7 @@ impl Parser {
             match self.peek_kind() {
                 TokenKind::LParen => {
                     self.advance();
-                    let arguments = self.parse_arguments()?;
+                    let arguments = self.expression_list(TokenKind::RParen, "to close the call")?;
                     let (line, column) = (expr.line, expr.column);
                     expr = self.checked(Expr::new(
                         ExprKind::Call {
@@ -1136,23 +1136,19 @@ impl Parser {
         Ok(expr)
     }
 
-    fn parse_arguments(&mut self) -> Result<Vec<Expr>, MiruError> {
-        let mut arguments = Vec::new();
-        if !self.check(&TokenKind::RParen) {
-            loop {
-                arguments.push(self.expression()?);
-                if self.check(&TokenKind::Comma) {
-                    self.advance();
-                    if self.check(&TokenKind::RParen) {
-                        break; // tolerate a trailing comma
-                    }
-                } else {
-                    break;
-                }
+    /// Expressions with commas between them, up to and with the closing token.
+    fn expression_list(&mut self, close: TokenKind, context: &str) -> Result<Vec<Expr>, MiruError> {
+        let mut items = Vec::new();
+        // The check is at the start of each pass, so a trailing comma is legal.
+        while !self.check(&close) {
+            items.push(self.expression()?);
+            if !self.check(&TokenKind::Comma) {
+                break;
             }
+            self.advance();
         }
-        self.expect(TokenKind::RParen, "to close the call")?;
-        Ok(arguments)
+        self.expect(close, context)?;
+        Ok(items)
     }
 
     fn primary(&mut self) -> Result<Expr, MiruError> {
@@ -1217,7 +1213,8 @@ impl Parser {
             TokenKind::If => self.if_expression(line, column),
             TokenKind::LBracket => {
                 self.advance();
-                let elements = self.parse_array_elements()?;
+                let elements =
+                    self.expression_list(TokenKind::RBracket, "to close an array literal")?;
                 Ok(Expr::new(ExprKind::Array(elements), line, column))
             }
             TokenKind::LBrace => {
@@ -1236,25 +1233,6 @@ impl Parser {
                 format!("expected an expression but found {}", other.describe()),
             )),
         }
-    }
-
-    fn parse_array_elements(&mut self) -> Result<Vec<Expr>, MiruError> {
-        let mut elements = Vec::new();
-        if !self.check(&TokenKind::RBracket) {
-            loop {
-                elements.push(self.expression()?);
-                if self.check(&TokenKind::Comma) {
-                    self.advance();
-                    if self.check(&TokenKind::RBracket) {
-                        break; // tolerate a trailing comma
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-        self.expect(TokenKind::RBracket, "to close an array literal")?;
-        Ok(elements)
     }
 
     fn parse_map(&mut self, line: usize, column: usize) -> Result<Expr, MiruError> {
