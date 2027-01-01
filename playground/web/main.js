@@ -41,6 +41,10 @@ const buildBadge = document.getElementById("build");
 // whether a run fills it with program output or with a disassembly.
 let view = "output";
 
+// Whether the editor holds a program from a link that nobody has run yet. The
+// page shows such a program and waits: only the reader decides to run it.
+let waiting = false;
+
 /**
  * Repaint the layer behind the textarea, colouring it.
  *
@@ -270,6 +274,21 @@ function evaluate() {
   });
 }
 
+/** Say that the program of a link is here and has not run. */
+function invite() {
+  say(
+    "This program came from a link. It has not run.\n\n" +
+      "Read it, then press Run.",
+    "not run",
+  );
+}
+
+/** Do what Run asks for, and show it. */
+function runNow() {
+  waiting = false;
+  evaluateInView();
+}
+
 /** Evaluate, and leave the reference first if it is what is on show. */
 function evaluateInView() {
   if (view === "reference") {
@@ -307,7 +326,11 @@ function showTab(next) {
  */
 function selectTab(next) {
   showTab(next);
-  if (next !== "reference") {
+  if (next === "output" && waiting) {
+    // The answer to the tab before this one would write over the notice.
+    cancelJob();
+    invite();
+  } else if (next !== "reference") {
     evaluate();
   }
 }
@@ -329,7 +352,12 @@ function reformat() {
       source.value = formatted.text;
       paint();
     }
-    evaluateInView();
+    if (waiting && view !== "bytecode") {
+      showTab("output");
+      invite();
+    } else {
+      evaluateInView();
+    }
   });
 }
 
@@ -343,7 +371,7 @@ function loadExample(name) {
   // fragment stops the old program coming back on the next reload.
   clearFragment();
   paint();
-  evaluateInView();
+  runNow();
 }
 
 /**
@@ -442,6 +470,12 @@ function toggleTheme() {
 /** Roughly what a browser will carry. Beyond this a link is refused. */
 const MAX_URL = 8000;
 
+/**
+ * The most bytes of program that a link carries. Share and the loading of a
+ * link hold to the same number, so each link that Share makes can be opened.
+ */
+const MAX_PROGRAM = 200_000;
+
 /** Base64url: the plain alphabet loses `+` and `/` to URL escaping. */
 function toBase64Url(bytes) {
   let binary = "";
@@ -460,15 +494,21 @@ function fromBase64Url(text) {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-async function collect(stream) {
+/** Join the pieces of a stream, and refuse one longer than `limit` bytes. */
+async function collect(stream, limit) {
   const chunks = [];
   const reader = stream.getReader();
+  let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    total += value.length;
+    if (total > limit) {
+      await reader.cancel();
+      throw new Error("the text is too long");
+    }
     chunks.push(value);
   }
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
   const bytes = new Uint8Array(total);
   let at = 0;
   for (const chunk of chunks) {
@@ -478,14 +518,11 @@ async function collect(stream) {
   return bytes;
 }
 
-async function encodeProgram(text) {
-  // The UTF-8 bytes, not the string. `btoa` refuses a character above U+00FF,
-  // so a program with an emoji in it would fail without this step.
-  const bytes = new TextEncoder().encode(text);
+async function encodeProgram(bytes) {
   const stream = new Blob([bytes])
     .stream()
     .pipeThrough(new CompressionStream("deflate-raw"));
-  return toBase64Url(await collect(stream));
+  return toBase64Url(await collect(stream, Infinity));
 }
 
 async function decodeProgram(encoded) {
@@ -493,7 +530,7 @@ async function decodeProgram(encoded) {
   const stream = new Blob([bytes])
     .stream()
     .pipeThrough(new DecompressionStream("deflate-raw"));
-  return new TextDecoder().decode(await collect(stream));
+  return new TextDecoder().decode(await collect(stream, MAX_PROGRAM));
 }
 
 function clearFragment() {
@@ -512,9 +549,21 @@ function complain(text) {
 }
 
 async function share() {
+  // The UTF-8 bytes, not the string. `btoa` refuses a character above U+00FF,
+  // so a program with an emoji in it would fail without this step.
+  const bytes = new TextEncoder().encode(source.value);
+  if (bytes.length > MAX_PROGRAM) {
+    complain(
+      `This program is too long to put in a link (${bytes.length} bytes, ` +
+        `and ${MAX_PROGRAM} is the most a link carries).\n\n` +
+        "Send the program itself instead.",
+    );
+    return;
+  }
+
   let link;
   try {
-    const encoded = await encodeProgram(source.value);
+    const encoded = await encodeProgram(bytes);
     link = `${location.origin}${location.pathname}#code=${encoded}`;
   } catch (error) {
     complain(`Could not make a link.\n\n${error}`);
@@ -548,7 +597,7 @@ async function share() {
 }
 
 /**
- * Load a program from the fragment, if there is one.
+ * Load a program from the fragment, if there is one, and do not run it.
  *
  * Gives whether one was loaded, so start-up knows to skip the first example.
  */
@@ -557,20 +606,29 @@ async function loadFromFragment() {
   if (!match) {
     return false;
   }
+  let program;
   try {
-    source.value = await decodeProgram(match[1]);
-    filename.textContent = "shared.miru";
-    paint();
-    evaluate();
-    return true;
+    if (location.hash.length > MAX_URL) {
+      throw new Error("the link is too long");
+    }
+    program = await decodeProgram(match[1]);
   } catch {
     // A damaged fragment shows an empty editor and says so. Showing a partial
     // program as though it were whole is the one outcome to avoid.
     source.value = "";
     paint();
-    complain("This link is damaged, so the program it carried could not be read.");
+    complain(
+      "This link is damaged or too long, so the program it carried could not " +
+        "be read.",
+    );
     return true;
   }
+  source.value = program;
+  filename.textContent = "shared.miru";
+  paint();
+  waiting = true;
+  invite();
+  return true;
 }
 
 /**
@@ -613,7 +671,7 @@ async function main() {
 
   source.addEventListener("input", paint);
   source.addEventListener("scroll", syncScroll);
-  runButton.addEventListener("click", evaluateInView);
+  runButton.addEventListener("click", runNow);
   stopButton.addEventListener("click", stop);
   shareButton.addEventListener("click", share);
   themeButton.addEventListener("click", toggleTheme);
@@ -629,7 +687,7 @@ async function main() {
   source.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      evaluateInView();
+      runNow();
     }
   });
 
