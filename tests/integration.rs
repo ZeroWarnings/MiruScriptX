@@ -2262,3 +2262,62 @@ fn a_line_after_a_key_is_typed_as_any_other_line() {
     assert!(read_until(&mut terminal, "end\r\n").ends_with("end\r\n"));
     assert!(child.wait().expect("the program ends").success());
 }
+
+/// **A signal that ends a program which waits for a key gives the line back.**
+///
+/// A shell on a terminal that `read_key` changed shows nothing of what a person
+/// types. The output here is a pipe, so the program never touched the screen,
+/// and nothing that belongs on a screen may go into the pipe.
+#[cfg(unix)]
+#[test]
+fn a_signal_during_a_key_gives_the_terminal_back() {
+    use nix::sys::signal::{kill, sigaction, SaFlags, SigAction, SigHandler, SigSet, Signal};
+    use nix::sys::termios::{tcgetattr, LocalFlags};
+    use std::io::Read;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+
+    let changed = LocalFlags::ICANON | LocalFlags::ECHO | LocalFlags::ISIG;
+    for signal in [
+        Signal::SIGINT,
+        Signal::SIGQUIT,
+        Signal::SIGTERM,
+        Signal::SIGHUP,
+    ] {
+        let terminal = nix::pty::openpty(None, None).expect("a pseudo terminal");
+        let mut command = miru();
+        command
+            .args(["-e", "key_ready()\nprint(\"ready\")\nread_key()"])
+            .stdin(terminal.slave.try_clone().expect("a second handle"))
+            .stdout(std::process::Stdio::piped());
+        let action = SigAction::new(SigHandler::SigDfl, SaFlags::empty(), SigSet::empty());
+        // SAFETY: `sigaction` is safe between the fork and the exec.
+        unsafe {
+            command.pre_exec(move || {
+                sigaction(signal, &action)?;
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().expect("failed to launch the miru binary");
+        let mut output = child.stdout.take().expect("child stdout");
+        let mut seen = [0u8; 6];
+        output.read_exact(&mut seen).expect("the program starts");
+
+        let flags = |when: &str| tcgetattr(&terminal.slave).expect(when).local_flags;
+        assert!(
+            !flags("while it waits").intersects(changed),
+            "the program did not change the terminal"
+        );
+        kill(nix::unistd::Pid::from_raw(child.id() as i32), signal).expect("the signal goes out");
+        let status = child.wait().expect("the program ends");
+        let mut rest = Vec::new();
+        output.read_to_end(&mut rest).expect("the rest");
+
+        assert_eq!(status.signal(), Some(signal as i32), "after {signal}");
+        assert!(
+            flags("after it ends").contains(changed),
+            "after {signal} the terminal still has {:?}",
+            flags("after it ends")
+        );
+        assert_eq!(rest, b"", "after {signal}");
+    }
+}

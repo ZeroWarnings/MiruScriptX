@@ -31,7 +31,9 @@
 //! left on, it would end the process without unwinding, so [`RawMode`]'s
 //! `Drop` would not run and the terminal would be left with no echo and no line
 //! buffering: the person is then typing blind into a shell that appears to have
-//! frozen. Taking the signal off means the restore always happens.
+//! frozen. Taking the signal off means the restore always happens. A signal
+//! that another program sends, such as a `kill`, still comes, and a handler
+//! puts the terminal back for it.
 //!
 //! The cost is that a program which ignores `"ctrl+c"` cannot be stopped from
 //! the keyboard. Section 8.11 of the specification says so, and so does the
@@ -41,6 +43,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::BufRead;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The terminal settings from before raw mode, put back when this is dropped.
 ///
@@ -347,7 +350,36 @@ fn sequence_name(body: &[u8]) -> String {
 #[cfg(unix)]
 mod platform {
     use super::RawMode;
+    use nix::libc;
     use nix::sys::termios::{self, LocalFlags, SetArg, SpecialCharacterIndices};
+    use std::sync::OnceLock;
+
+    /// The settings from before the first raw mode, for a signal handler.
+    ///
+    /// The plain C struct, because the one of `nix` cannot be shared between
+    /// threads.
+    static SAVED: OnceLock<libc::termios> = OnceLock::new();
+
+    /// Put the terminal back from inside a signal handler.
+    ///
+    /// Only for the program that has the terminal. A program in the background
+    /// that changes it is stopped, and would then never end.
+    pub fn restore_from_signal() {
+        if !super::RAW.load(super::Ordering::SeqCst) {
+            return;
+        }
+        let Some(saved) = SAVED.get() else {
+            return;
+        };
+        // SAFETY: each call is safe in a signal handler, and `saved` lives as
+        // long as the process.
+        unsafe {
+            let owner = libc::tcgetpgrp(libc::STDIN_FILENO);
+            if owner == -1 || owner == libc::getpgrp() {
+                libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, saved);
+            }
+        }
+    }
 
     impl RawMode {
         pub fn enter() -> Result<Option<RawMode>, String> {
@@ -370,6 +402,9 @@ mod platform {
             // waits for a key rather than spinning.
             raw.control_chars[SpecialCharacterIndices::VMIN as usize] = 1;
             raw.control_chars[SpecialCharacterIndices::VTIME as usize] = 0;
+            SAVED.get_or_init(|| saved.clone().into());
+            crate::screen::restore_on_signal();
+            super::RAW.store(true, super::Ordering::SeqCst);
             termios::tcsetattr(&stdin, SetArg::TCSANOW, &raw)
                 .map_err(|err| format!("cannot put the terminal into raw mode: {err}"))?;
             Ok(Some(RawMode { saved }))
@@ -381,6 +416,7 @@ mod platform {
             // Nothing to do about a failure here. The program is on its way
             // out, and there is no one left to tell.
             let _ = termios::tcsetattr(std::io::stdin(), SetArg::TCSANOW, &self.saved);
+            super::RAW.store(false, super::Ordering::SeqCst);
         }
     }
 
@@ -437,6 +473,23 @@ mod platform {
         ENABLE_PROCESSED_INPUT, ENABLE_VIRTUAL_TERMINAL_INPUT, STD_INPUT_HANDLE,
     };
 
+    /// The mode from before raw mode, for the handler of a console event.
+    static SAVED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// Put the console back when an event ends the program.
+    pub fn restore_from_signal() {
+        if !super::RAW.load(super::Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(handle) = stdin_handle() {
+            // SAFETY: `handle` was checked. A failure here has nobody left to
+            // tell.
+            unsafe {
+                SetConsoleMode(handle, SAVED.load(super::Ordering::SeqCst));
+            }
+        }
+    }
+
     fn stdin_handle() -> Result<HANDLE, String> {
         // SAFETY: `GetStdHandle` takes a constant and returns a handle or
         // `INVALID_HANDLE_VALUE`, which is checked here.
@@ -467,6 +520,9 @@ mod platform {
             // arrow key is.
             let raw = (saved & !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT))
                 | ENABLE_VIRTUAL_TERMINAL_INPUT;
+            SAVED.store(saved, super::Ordering::SeqCst);
+            crate::screen::restore_on_signal();
+            super::RAW.store(true, super::Ordering::SeqCst);
             // SAFETY: as above.
             if unsafe { SetConsoleMode(handle, raw) } == 0 {
                 return Err("cannot put the console into raw mode".to_string());
@@ -482,6 +538,7 @@ mod platform {
                 unsafe {
                     SetConsoleMode(handle, self.saved);
                 }
+                super::RAW.store(false, super::Ordering::SeqCst);
             }
         }
     }
@@ -650,7 +707,14 @@ mod platform {
     }
 }
 
+pub use platform::restore_from_signal;
 use platform::{bytes_waiting, read_bytes, read_bytes_soon};
+
+/// Whether the terminal is in raw mode, which a signal handler asks.
+///
+/// A handler cannot reach the [`RawMode`], which belongs to the thread that it
+/// interrupted.
+static RAW: AtomicBool = AtomicBool::new(false);
 
 /// Take everything that has arrived, waiting for the first byte of it. Gives
 /// nothing at the end of input.

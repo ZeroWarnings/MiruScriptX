@@ -32,6 +32,7 @@
 
 use miruscriptx::value::Colour;
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Gives back the text colour and the background, and nothing else.
 ///
@@ -47,6 +48,22 @@ const SHOW_CURSOR: &str = "\x1b[?25h";
 /// A handler cannot ask the [`RealScreen`] what it changed, so it undoes both.
 /// Each one does nothing to a terminal that did not need it.
 const RESTORE: &[u8] = b"\x1b[39;49m\x1b[?25h";
+
+/// Whether the program changed the screen, which a signal handler asks.
+///
+/// The handler is there for the keyboard too, and a program that only read a
+/// key can have a file as its output. That file must get no sequence.
+static CHANGED: AtomicBool = AtomicBool::new(false);
+
+/// Give the terminal back when a signal ends the program.
+///
+/// The screen and the keyboard both call this before they change a terminal. A
+/// signal ends the process with no `Drop`. A program that changes nothing gets
+/// no handler.
+pub fn restore_on_signal() {
+    static HANDLER: std::sync::Once = std::sync::Once::new();
+    HANDLER.call_once(platform::restore_on_signal);
+}
 
 /// The sequence that selects a text colour.
 ///
@@ -104,13 +121,12 @@ impl RealScreen {
 
     /// Send a sequence whose effect must not stay after the program.
     ///
-    /// [`Drop`] covers each way that a program can end by itself. A signal ends
-    /// the process with no `Drop`, so the handler goes in before the sequence
-    /// goes out. A program that changes nothing gets no handler.
+    /// [`Drop`] covers each way that a program can end by itself. For a signal,
+    /// the handler goes in before the sequence goes out.
     fn change(&mut self, sequence: &str) -> Result<bool, String> {
         if platform::stdout_is_terminal() {
-            static HANDLER: std::sync::Once = std::sync::Once::new();
-            HANDLER.call_once(platform::restore_on_signal);
+            restore_on_signal();
+            CHANGED.store(true, Ordering::SeqCst);
         }
         self.escape(sequence)
     }
@@ -233,8 +249,9 @@ mod platform {
                 SaFlags::SA_RESETHAND,
                 SigSet::empty(),
             );
-            // SAFETY: `restore` calls only `write` and `raise`, and both are
-            // safe in a signal handler.
+            // SAFETY: `restore` reads atomics and calls `write`, `tcgetpgrp`,
+            // `getpgrp`, `tcsetattr`, and `raise`. Each one is safe in a signal
+            // handler.
             let before = unsafe { sigaction(signal, &action) };
             // A program under `nohup` ignores SIGHUP, and must go on ignoring
             // it. A handler here would end a program that asked to live.
@@ -247,18 +264,22 @@ mod platform {
         }
     }
 
-    /// Write the sequence, then let the signal do what it does.
+    /// Put the screen and the keyboard back, then let the signal do what it
+    /// does.
     ///
     /// **Raising it again matters.** A shell learns from the status that
     /// Ctrl-C ended the program, and stops a script for that reason. An
     /// ordinary exit code would let the script go on.
     extern "C" fn restore(signal: std::ffi::c_int) {
-        // `write` directly and not through `std::io::stdout`, which takes a
-        // lock that the interrupted code can hold.
-        //
-        // SAFETY: file descriptor 1 is open for the life of the process.
-        let stdout = unsafe { std::os::fd::BorrowedFd::borrow_raw(1) };
-        let _ = nix::unistd::write(stdout, super::RESTORE);
+        if super::CHANGED.load(super::Ordering::SeqCst) {
+            // `write` directly and not through `std::io::stdout`, which takes a
+            // lock that the interrupted code can hold.
+            //
+            // SAFETY: file descriptor 1 is open for the life of the process.
+            let stdout = unsafe { std::os::fd::BorrowedFd::borrow_raw(1) };
+            let _ = nix::unistd::write(stdout, super::RESTORE);
+        }
+        crate::keyboard::restore_from_signal();
         if let Ok(signal) = Signal::try_from(signal) {
             let _ = raise(signal);
         }
@@ -347,8 +368,11 @@ mod platform {
     /// which ends the program, comes next.
     unsafe extern "system" fn restore(_event: u32) -> windows_sys::core::BOOL {
         use std::io::Write;
-        let mut out = std::io::stdout();
-        let _ = out.write_all(super::RESTORE).and_then(|()| out.flush());
+        if super::CHANGED.load(super::Ordering::SeqCst) {
+            let mut out = std::io::stdout();
+            let _ = out.write_all(super::RESTORE).and_then(|()| out.flush());
+        }
+        crate::keyboard::restore_from_signal();
         0
     }
 
