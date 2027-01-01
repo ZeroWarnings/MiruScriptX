@@ -168,8 +168,16 @@ fn check_arity(name: &str, args: &[Value], expected: usize) -> Result<(), String
 
 /// `print(...)` writes its arguments separated by spaces, then a newline.
 fn print(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
-    let parts: Vec<String> = args.iter().map(Value::display).collect();
-    out.write(&parts.join(" "));
+    // One at a time, so that many long arguments are never in one string.
+    for (index, arg) in args.iter().enumerate() {
+        if index > 0 {
+            out.write(" ");
+        }
+        match arg {
+            Value::Str(s) => out.write(s),
+            other => out.write(&other.repr()),
+        }
+    }
     out.write("\n");
     Ok(Value::Nil)
 }
@@ -187,8 +195,16 @@ fn print(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resu
 /// complaint into the middle of the result, or to raise an error and say
 /// nothing else at all.
 fn eprint(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
-    let parts: Vec<String> = args.iter().map(Value::display).collect();
-    out.write_error(&parts.join(" "));
+    // One at a time, so that many long arguments are never in one string.
+    for (index, arg) in args.iter().enumerate() {
+        if index > 0 {
+            out.write_error(" ");
+        }
+        match arg {
+            Value::Str(s) => out.write_error(s),
+            other => out.write_error(&other.repr()),
+        }
+    }
     out.write_error("\n");
     Ok(Value::Nil)
 }

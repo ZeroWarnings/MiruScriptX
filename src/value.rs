@@ -1,7 +1,7 @@
 //! Runtime values, plus the output sink that builtins write to.
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
 use crate::chunk::Chunk;
@@ -911,72 +911,19 @@ impl Value {
     /// Printing truncates where comparing refuses, because printing always has
     /// something true to show and the ellipsis is it: there is more here than
     /// is worth printing.
+    ///
+    /// **A value can also be short to build and endless to print.** With
+    /// `a = [a, a]` in a loop, each step doubles the text and adds one array.
+    /// So the text of a container or a long string that was already printed
+    /// counts against [`Printer::MAX_REPEATED`], and past that it prints as
+    /// `[...]`, `{...}`, or `...`. A value that holds each part one time is not
+    /// affected, whatever its size.
     pub fn repr(&self) -> String {
-        self.repr_within(Value::MAX_DEPTH, &mut Vec::new())
-    }
-
-    /// `open` holds the address of every container between the top-level call
-    /// and this one. A container already on it is one this call is inside, so
-    /// descending would not terminate.
-    fn repr_within(&self, depth: usize, open: &mut Vec<usize>) -> String {
-        let address = match self {
-            Value::Array(items) => Some(Rc::as_ptr(items) as usize),
-            Value::Map(entries) => Some(Rc::as_ptr(entries) as usize),
-            _ => None,
-        };
-        if let Some(address) = address {
-            if open.contains(&address) || depth == 0 {
-                return match self {
-                    Value::Array(_) => "[...]".to_string(),
-                    Value::Map(_) => "{...}".to_string(),
-                    _ => unreachable!("only a container has an address"),
-                };
-            }
-            open.push(address);
+        // `str(n)` is common in loops, and an integer needs none of the rest.
+        if let Value::Int(n) = self {
+            return n.to_string();
         }
-        let text = self.repr_parts(depth.saturating_sub(1), open);
-        if address.is_some() {
-            open.pop();
-        }
-        text
-    }
-
-    fn repr_parts(&self, depth: usize, open: &mut Vec<usize>) -> String {
-        match self {
-            Value::Int(n) => n.to_string(),
-            Value::Float(f) => format_float(*f),
-            Value::Bool(b) => b.to_string(),
-            Value::Nil => "nil".to_string(),
-            Value::Str(s) => quoted_string(s),
-            Value::Array(items) => {
-                let parts: Vec<String> = items
-                    .borrow()
-                    .iter()
-                    .map(|item| item.repr_within(depth, open))
-                    .collect();
-                format!("[{}]", parts.join(", "))
-            }
-            Value::Map(entries) => {
-                let parts: Vec<String> = entries
-                    .borrow()
-                    .iter()
-                    .map(|(key, value)| {
-                        format!("{}: {}", quoted_string(key), value.repr_within(depth, open))
-                    })
-                    .collect();
-                format!("{{{}}}", parts.join(", "))
-            }
-            Value::Closure(closure) => match &closure.function.name {
-                Some(name) => format!("<fn {name}>"),
-                None => "<fn>".to_string(),
-            },
-            Value::Builtin(builtin) => format!("<builtin {}>", builtin.name),
-            Value::HostBuiltin(builtin) => format!("<builtin {}>", builtin.name),
-            // Angle brackets rather than the plain message, for the same reason
-            // a function prints as `<fn name>`: what this shows is a thing the
-            // program is holding, not text it produced.
-            Value::Error(error) => format!("<error: {}>", error.message),
-        }
+        Printer::print(self, Printer::MAX_REPEATED)
     }
 
     /// How deep [`Value::equals`] and [`Value::repr`] will walk a nested value
@@ -1049,6 +996,139 @@ impl Value {
                 Ok(true)
             }
             _ => Ok(false),
+        }
+    }
+}
+
+/// Writes the inspect form of one value. See [`Value::repr`].
+struct Printer {
+    out: String,
+    /// The address of every container between the top-level call and this one. A
+    /// container already on it is one this call is inside, so descending would
+    /// not terminate.
+    open: Vec<usize>,
+    /// The address of everything that has another holder and was printed before.
+    printed: HashSet<usize>,
+    /// How many more bytes of text that was printed before can go into `out`.
+    repeat_left: usize,
+    /// How long `out` can get before the text of the value that is being
+    /// repeated stops. `None` outside of one.
+    stop_at: Option<usize>,
+}
+
+impl Printer {
+    /// How much repeated text one value can print, in bytes.
+    const MAX_REPEATED: usize = 100_000_000;
+
+    /// Shorter strings than this are not counted, because their text is not
+    /// much longer than the reference to them.
+    const SHORT: usize = 32;
+
+    fn print(value: &Value, repeat_left: usize) -> String {
+        let mut printer = Printer {
+            out: String::new(),
+            open: Vec::new(),
+            printed: HashSet::new(),
+            repeat_left,
+            stop_at: None,
+        };
+        printer.value(value, Value::MAX_DEPTH);
+        printer.out
+    }
+
+    fn value(&mut self, value: &Value, depth: usize) {
+        // The address, whether anything else holds it, and the mark that stands
+        // for it where it is not printed.
+        let (address, shared, mark) = match value {
+            Value::Array(items) => (
+                Rc::as_ptr(items) as usize,
+                Rc::strong_count(items) > 1,
+                "[...]",
+            ),
+            Value::Map(entries) => (
+                Rc::as_ptr(entries) as usize,
+                Rc::strong_count(entries) > 1,
+                "{...}",
+            ),
+            Value::Str(s) if s.len() > Printer::SHORT => {
+                (Rc::as_ptr(s) as usize, Rc::strong_count(s) > 1, "...")
+            }
+            Value::Error(error) => (
+                Rc::as_ptr(error) as usize,
+                Rc::strong_count(error) > 1,
+                "...",
+            ),
+            _ => return self.parts(value, depth),
+        };
+        let is_container = matches!(value, Value::Array(_) | Value::Map(_));
+        if is_container && (depth == 0 || self.open.contains(&address)) {
+            self.out.push_str(mark);
+            return;
+        }
+
+        // Inside a repeat there is nothing to remember: all of it was printed.
+        let starts_repeat = shared && self.stop_at.is_none() && !self.printed.insert(address);
+        let start = self.out.len();
+        if starts_repeat {
+            self.stop_at = Some(start + self.repeat_left);
+        }
+        if self.stop_at.is_some_and(|stop| self.out.len() >= stop) {
+            self.out.push_str(mark);
+        } else {
+            if is_container {
+                self.open.push(address);
+            }
+            self.parts(value, depth.saturating_sub(1));
+            if is_container {
+                self.open.pop();
+            }
+        }
+        if starts_repeat {
+            self.stop_at = None;
+            self.repeat_left = self.repeat_left.saturating_sub(self.out.len() - start);
+        }
+    }
+
+    fn parts(&mut self, value: &Value, depth: usize) {
+        match value {
+            Value::Int(n) => self.out.push_str(&n.to_string()),
+            Value::Float(f) => self.out.push_str(&format_float(*f)),
+            Value::Bool(b) => self.out.push_str(if *b { "true" } else { "false" }),
+            Value::Nil => self.out.push_str("nil"),
+            Value::Str(s) => self.out.push_str(&quoted_string(s)),
+            Value::Array(items) => {
+                self.out.push('[');
+                for (index, item) in items.borrow().iter().enumerate() {
+                    if index > 0 {
+                        self.out.push_str(", ");
+                    }
+                    self.value(item, depth);
+                }
+                self.out.push(']');
+            }
+            Value::Map(entries) => {
+                self.out.push('{');
+                for (index, (key, value)) in entries.borrow().iter().enumerate() {
+                    if index > 0 {
+                        self.out.push_str(", ");
+                    }
+                    self.out.push_str(&quoted_string(key));
+                    self.out.push_str(": ");
+                    self.value(value, depth);
+                }
+                self.out.push('}');
+            }
+            Value::Closure(closure) => match &closure.function.name {
+                Some(name) => self.out.push_str(&format!("<fn {name}>")),
+                None => self.out.push_str("<fn>"),
+            },
+            Value::Builtin(Builtin { name, .. }) | Value::HostBuiltin(HostBuiltin { name, .. }) => {
+                self.out.push_str(&format!("<builtin {name}>"));
+            }
+            // Angle brackets rather than the plain message, for the same reason
+            // a function prints as `<fn name>`: what this shows is a thing the
+            // program is holding, not text it produced.
+            Value::Error(error) => self.out.push_str(&format!("<error: {}>", error.message)),
         }
     }
 }
@@ -1263,6 +1343,48 @@ mod tests {
             entries.insert((*key).to_string(), value.clone());
         }
         Value::map(entries)
+    }
+
+    /// Forty steps of `a = [a, a]`, which is a short program and, printed in
+    /// full, a text of more than a trillion bytes.
+    #[test]
+    fn printing_stops_repeating_a_shared_value() {
+        let mut doubled = Value::array(vec![Value::Int(1)]);
+        for _ in 0..40 {
+            doubled = Value::array(vec![doubled.clone(), doubled]);
+        }
+        let text = Printer::print(&doubled, 1000);
+        assert!(text.len() < 2000, "printed {} bytes", text.len());
+        assert!(text.contains("[...]"));
+
+        let long = Value::Str(Rc::new("x".repeat(600)));
+        let held = Value::array(vec![long; 50]);
+        let text = Printer::print(&held, 1000);
+        assert!(text.len() < 3000, "printed {} bytes", text.len());
+        assert!(text.ends_with(", ..., ...]"));
+    }
+
+    /// The limit is on text that is printed again. A value that holds each part
+    /// one time prints in full, and so do short strings.
+    #[test]
+    fn printing_does_not_cut_a_value_that_repeats_nothing() {
+        let row = || Value::array((0..100).map(Value::Int).collect());
+        let rows = Value::array((0..50).map(|_| row()).collect());
+        assert!(!Printer::print(&rows, 0).contains("..."));
+
+        let short = Value::Str(Rc::new("short".to_string()));
+        let held = Value::array(vec![short; 3]);
+        assert_eq!(
+            Printer::print(&held, 0),
+            "[\"short\", \"short\", \"short\"]"
+        );
+
+        let shared = row();
+        let twice = Value::array(vec![shared.clone(), shared.clone()]);
+        assert_eq!(
+            twice.repr(),
+            format!("[{}, {}]", shared.repr(), shared.repr())
+        );
     }
 
     #[test]
