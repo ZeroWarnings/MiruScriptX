@@ -120,7 +120,21 @@ spans several lines, such as a function, just keep typing: the prompt changes to
 
 Use the up and down arrow keys to recall earlier lines; the history is saved to
 `~/.miru_history` and comes back the next time you start the REPL. Press Ctrl-C
-to cancel the current line, and Ctrl-D to exit.
+to cancel the current line, and Ctrl-D to exit. `exit(n)` ends the session too,
+with the code `n`.
+
+The session is for trying things, and it cannot do everything a program in a
+file can:
+
+- It gives no files. `read_file`, `write_file`, and `import` fail, `file_exists`
+  answers `false`, and `args` gives an empty array.
+- It gives no keys and no drawing. `read_key`, `key_ready`, `clear`, `move_to`,
+  `term_size`, and the builtins for the cursor and the colours fail. `input`
+  works.
+- It shows only the first syntax error in what you typed. `miru run` shows all
+  of them.
+
+Put the program in a file and use `miru run` when you need one of these.
 
 ## Format your code
 
@@ -1924,9 +1938,9 @@ it than to have your loop quietly run flat out. `sleep(0)` is fine, because that
 same subtraction reaches zero honestly.
 
 **The browser playground cannot do this**, and it is the one thing there that
-has a clock and still refuses. A page draws between one piece of work and the
-next, so a page that waited would stop drawing: your program would freeze the
-tab and then show its last picture, rather than animating. `try` catches it:
+has a clock and still refuses. The page shows what your program prints when the
+program ends, so a program that waited would show nothing for the whole time and
+then its last picture, rather than animating. `try` catches it:
 
 ```
 let waited = try sleep(50)
@@ -2715,10 +2729,9 @@ show_cursor()
 
 ## Three things that will catch you
 
-**Your game will not run in the playground.** A page cannot pause: it draws
-between one piece of work and the next, so a program that waited would freeze
-the tab instead of animating. `sleep`, `key_ready`, and `clear` all refuse
-there. Games are for a terminal.
+**Your game will not run in the playground.** The page shows what a program
+prints when the program ends, so a game would show its last picture and none
+before it. `sleep`, `key_ready`, and `clear` all refuse there. Games are for a terminal.
 
 **Do not call `term_size()` in a game you want to test.** It fails when the
 output is not a screen, which is exactly the situation when you pipe a program's
@@ -2737,17 +2750,15 @@ miru run examples/tetris.miru 7
 
 The same pieces arrive in the same order every time you run that.
 
-**On Windows, do not pipe more than about a dozen bytes of arrow keys into a
-game you are testing.** This is a real limit rather than a style note, and it
-is the one that will waste your afternoon.
+**You can pipe keys into a game to test it**, as many as you want. An arrow key
+is three bytes: `\u{1B}`, then `[`, then a letter. This one turns the snake right
+two times and then down:
 
-An arrow key is three bytes, `\u{1B}` then `[` then a letter. `read_key` fills
-a buffer sixteen bytes at a time, and on unix, if a read stops in the middle of
-one of those sequences, `poll` fetches the rest. **Windows has no equivalent**,
-so a sequence split across two reads is decoded as a bare Escape, and most
-games treat Escape as "quit". A test that pipes five arrow keys is well under
-the buffer and fine. One that pipes fifteen is thirty-seven bytes, splits, and
-ends the game somewhere in the middle, on Windows only.
+```
+printf '\033[C\033[C\033[B' | miru run examples/snake.miru
+```
+
+`read_key` gives the keys one at a time, and `nil` after the last one.
 
 Tetris also takes a second number, the ticks a piece takes to fall a row, so
 `miru run examples/tetris.miru 7 4` is the same game twice as fast and a large
@@ -2758,8 +2769,7 @@ miru run examples/tetris.miru 7 100000
 ```
 
 That is a speed setting, and it is useful in a test for a different reason:
-it takes the falling out of the picture so only the keys move anything. It does
-**not** rescue a long key sequence from the split above.
+it takes the falling out of the picture so only the keys move anything.
 
 
 # Next steps
@@ -2777,7 +2787,9 @@ Format button, and a tab showing the bytecode your program compiles to.
 **Share** copies a link that carries the program you wrote. It goes in the part
 of the address after the `#`, which a browser never sends to a server, so
 sharing a program sends it to the person you give the link to and to nobody
-else.
+else. The program in a link is shown and does not run until you press **Run**.
+
+**Stop** ends a program that takes too long, such as a loop with no end.
 
 What it cannot do is anything that needs a file, because a browser has no file
 system to give it: `import`, `read_file`, and `write_file` all report there
