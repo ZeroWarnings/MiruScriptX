@@ -1254,8 +1254,7 @@ impl<'g> Compiler<'g> {
     ///
     /// Loading a constant is one of the hottest instructions in the language, so
     /// the one-byte form is used wherever the index fits and the wide one only
-    /// past that. A program with few constants, which is nearly all of them,
-    /// emits exactly the bytecode it did before this existed.
+    /// past that.
     fn constant(&mut self, value: Value, line: usize, column: usize) -> Result<(), MiruError> {
         let index = self.constant_index(value, line, column)?;
         match u8::try_from(index) {

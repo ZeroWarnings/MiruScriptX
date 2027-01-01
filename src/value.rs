@@ -543,10 +543,8 @@ impl Arity {
     /// How many arguments this function wants, in words: "2 arguments", "1
     /// argument", "1 to 3 arguments", "at least 2 arguments".
     ///
-    /// One place, because the message is built in two: the bytecode call path
-    /// and the one a higher-order builtin uses for a callback. They said the
-    /// same thing before only by both saying `argument(s)`, which is what a
-    /// program writes when nobody has decided.
+    /// The part of the message that differs between an exact count, a range, and
+    /// a minimum.
     pub fn describe(&self) -> String {
         let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
         match self.most() {
@@ -601,15 +599,15 @@ pub struct Closure {
 
 /// What an array value points at.
 ///
-/// A newtype over the `RefCell` it used to be, so that the array's contents can
-/// be released without recursion. A `Value` holding a `Value` holding a `Value`
+/// A type of its own around the `RefCell`, so that the array's contents can be
+/// released without recursion. A `Value` holding a `Value` holding a `Value`
 /// is a chain that the compiler's own destructor walks one frame at a time, and
 /// a program can build one longer than the stack. The teardown that fixes that
 /// has to live on a type of this crate's own, and `RefCell<Vec<Value>>` is not
 /// one.
 ///
 /// It dereferences to the `RefCell`, so `borrow` and `borrow_mut` reach through
-/// it exactly as they did before and no reader has to know it is here.
+/// it.
 pub struct ArrayBody(RefCell<Vec<Value>>);
 
 impl ArrayBody {

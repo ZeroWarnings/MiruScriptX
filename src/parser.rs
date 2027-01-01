@@ -51,11 +51,9 @@ impl Parser {
     ///
     /// 1000 leaves a margin of three on the tightest of those.
     ///
-    /// It also clears what 1.0 managed. 1.0 had no limit, so it simply aborted
-    /// wherever the stack ran out, and the release binary reached 917 levels of
-    /// bracket nesting on the 1 MiB shadow stack the playground had. 1000 is
-    /// above that, so no program that nested successfully anywhere in 1.0 is
-    /// refused here.
+    /// It is also above the 917 levels that version 1.0, which had no limit,
+    /// reached on its smallest stack. So no program that nested successfully
+    /// anywhere in 1.0 is refused here.
     ///
     /// **An embedder calling the library directly gets its own thread's stack**,
     /// which is 2 MiB by default and will not support this limit. The `miru`
@@ -64,8 +62,7 @@ impl Parser {
     /// `tests/golden.rs` spawn a thread rather than assume one.
     ///
     /// For scale, the deepest nesting in this project's own example programs is
-    /// four. Before 1.1 there was no limit at all, and the process aborted
-    /// somewhere past 600. [`crate::value::Value`] limits nesting at 256 for
+    /// four. [`crate::value::Value`] limits nesting at 256 for
     /// comparing and printing, which is a different figure for a different
     /// thing: a loop can build a value far deeper than the source that made it.
     pub const MAX_NESTING: usize = 1000;
@@ -77,13 +74,10 @@ impl Parser {
     /// the chain is long. Nothing overflows until something walks that tree:
     /// the compiler, the formatter, or `miru disasm`. [`Expr::height`] carries
     /// the figure and [`Parser::checked`] tests it as each level is added,
-    /// rather than on the finished expression, because a tree too tall to walk
-    /// was until 1.1 also too tall to release, and rejecting it after building
-    /// it aborted in the destructor instead.
+    /// rather than on the finished expression.
     ///
     /// **This is ten times [`Parser::MAX_NESTING`] because height is ten times
-    /// cheaper.** Both were one figure at first, and 1000 was right for nesting
-    /// and much too strict for a chain. Measured on this project's own release
+    /// cheaper.** Measured on this project's own release
     /// binary, with the height check lifted, on a 16 MiB stack, which is the
     /// smallest of any build that ships:
     ///
@@ -94,8 +88,7 @@ impl Parser {
     /// | `miru fmt`     | 61000          |
     ///
     /// The formatter is the binding one, so 10000 keeps a margin of six there.
-    /// Releasing the tree used to be a fourth walk and the tightest of them;
-    /// it is iterative as of 1.1 and no longer constrains this.
+    /// Releasing the tree is a loop, so it sets no limit here.
     ///
     /// The lower bound comes from 1.0 rather than from the stack. 1.0 had no
     /// limit and its release binary summed 4959 terms on the 1 MiB stack the
@@ -153,11 +146,9 @@ impl Parser {
     /// below leaves the count where it started.
     ///
     /// **The one path that does not is this one.** Refusing here returns before
-    /// any `leave`, so the count stays high. That used to be harmless, because
-    /// an error ended the parse; since 1.7 the parser recovers and carries on,
-    /// and `Parser::program` handles it by checking that the count came back to
-    /// zero before recovering. It does not after this error, so this error
-    /// stops the parse, which is what the old comment assumed of every error.
+    /// any `leave`, so the count stays high. `Parser::program` recovers from an
+    /// error only when the count came back to zero, so this error stops the
+    /// parse.
     fn enter(&mut self, line: usize, column: usize) -> Result<(), MiruError> {
         self.depth += 1;
         if self.depth > Parser::MAX_NESTING {

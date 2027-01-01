@@ -475,8 +475,8 @@ fn class_of(kind: &TokenKind, builtins: &Globals) -> Option<&'static str> {
         | TokenKind::As
         | TokenKind::Try
         | TokenKind::Match
-        // The sixteen version 2 reserved. They have no grammar yet and are
-        // still keywords: a reader who types `match` needs to see immediately
+        // The others that version 2 reserved. They have no grammar yet and are
+        // still keywords: a reader who types `enum` needs to see immediately
         // that it is no longer a name they can use.
         | TokenKind::Reserved(_) => "keyword",
         TokenKind::True | TokenKind::False | TokenKind::Nil => "literal",

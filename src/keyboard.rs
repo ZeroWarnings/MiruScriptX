@@ -546,20 +546,11 @@ mod platform {
 
     /// Whatever else has already arrived, or nothing.
     ///
-    /// **This used to answer "nothing" always, and that was a defect rather
-    /// than a limitation.** The reasoning was that windows has no `poll` over
-    /// standard input, and that one read makes a split sequence very unlikely
-    /// anyway. But a read can end inside a sequence, wherever its buffer does.
-    /// The tail was then stranded, the escape read as Escape pressed alone, and
-    /// a game that quits on Escape quit in the middle of its input.
-    ///
-    /// There is no `poll` here, but there has been an answer to this exact
-    /// question since 1.8: [`stdin_is_ready`] asks whether a read would block,
-    /// dispatching on the handle type because a console, a pipe, and a file
-    /// each answer differently. `key_ready` was built on it. Asking it here
-    /// costs nothing new and keeps both cases right: a pipe holding the rest
-    /// of a sequence says yes, and Escape pressed alone at a console with
-    /// nothing behind it still says no, so it still reads as Escape.
+    /// A read can end inside a sequence, wherever its buffer does. The start
+    /// would then read as Escape pressed alone, and a game that quits on Escape
+    /// would quit in the middle of its input. A pipe that holds the rest of a
+    /// sequence says yes to [`stdin_is_ready`], and a console with nothing
+    /// behind an Escape says no.
     pub fn read_bytes_soon() -> Result<Vec<u8>, String> {
         if stdin_is_ready()? {
             read_bytes()
@@ -571,19 +562,15 @@ mod platform {
     /// Whether a read of standard input would return without waiting.
     ///
     /// **Windows has no one call that answers this for every kind of handle**,
-    /// which is the whole difficulty: `read_bytes_soon` above says the same
-    /// thing about its own problem. `poll` on unix answers for a console, a
+    /// which is the whole difficulty. `poll` on unix answers for a console, a
     /// pipe, and a file alike; here each has to be asked in its own way, so the
     /// first thing to establish is which one this is.
     ///
-    /// An earlier version answered `true` for everything that was not a
-    /// console, on the reasoning that a pipe or a file reads promptly. **That
-    /// was wrong, and it made every game freeze under a pipe.** A pipe whose
-    /// writer is still open and has written nothing does not read promptly: it
-    /// blocks until something arrives. A game polls, is told it can read, calls
-    /// `read_key`, and stops dead, which is exactly the state this builtin
-    /// exists to prevent. `pong_keeps_moving_while_nothing_is_pressed` holds a
-    /// pipe open and silent and is what caught it.
+    /// **A pipe is not always ready.** A pipe whose writer is still open and has
+    /// written nothing blocks until something arrives. A game that is told it
+    /// can read would call `read_key` and stop dead, which is exactly the state
+    /// this builtin exists to prevent.
+    /// `pong_keeps_moving_while_nothing_is_pressed` holds such a pipe open.
     fn stdin_is_ready() -> Result<bool, String> {
         use windows_sys::Win32::Storage::FileSystem::{
             GetFileType, FILE_TYPE_CHAR, FILE_TYPE_PIPE,

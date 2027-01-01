@@ -74,10 +74,6 @@ impl CallFrame {
 }
 
 /// What entering a call did, so the dispatch loop knows how to carry on.
-///
-/// This says more than the boolean it replaces because a third outcome is
-/// coming: a higher-order builtin suspends rather than finishing, and the loop
-/// has to tell that apart from a builtin that ran to completion.
 enum CallOutcome {
     /// A frame was pushed. The loop must pick up the new one.
     Frame,
@@ -1413,10 +1409,9 @@ impl Vm {
     /// has been pushed to work on its behalf or its finished value has landed
     /// on the stack. Either way the caller resumes the dispatch loop.
     ///
-    /// This is the whole trampoline. A higher-order builtin used to loop and
-    /// call back into a nested copy of the bytecode loop, one real Rust call per
-    /// element; now it says what it wants applied and this hands the answer
-    /// back, all on the one loop.
+    /// This is the whole trampoline. A higher-order builtin says what it wants
+    /// applied and this hands the answer back, all on the one bytecode loop, so
+    /// a callback costs no nested Rust call.
     fn drive_tasks(&mut self, mut last: Option<Value>) -> Result<(), MiruError> {
         loop {
             let pending = self.tasks.last_mut().expect("a pending task");
@@ -1944,12 +1939,6 @@ fn in_file(mut error: MiruError, spec: &str) -> MiruError {
 }
 
 /// What to say when a call brings the wrong number of arguments.
-///
-/// Written once for both call paths. The old wording was
-/// `expects 1 argument(s) but received 2`, which is what a message says when
-/// nobody has decided between the two spellings; a function can now want a
-/// range or a minimum as well, so there was a count to fix and three shapes to
-/// add at the same time.
 fn wrong_arity(name: &str, arity: &Arity, received: usize) -> String {
     format!(
         "function {name} expects {} but received {received}",

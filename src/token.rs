@@ -69,7 +69,7 @@ pub fn reserved_word(name: &str) -> Option<&'static str> {
 ///
 /// One wording, because a program reaches it from eight positions (`let`, a
 /// `fn` name, a parameter, a loop variable, an `import` alias, a field, a read
-/// of the variable, and inside an f-string) through five call sites, and being
+/// of the variable, and inside an f-string) through three call sites, and being
 /// told the same thing each time is what makes it read as one change rather
 /// than eight. It names the fix, because the fix is a command the reader
 /// already has.
@@ -115,11 +115,10 @@ pub enum TokenKind {
 
     /// One of the words in [`RESERVED_WORDS`]: a keyword with no grammar yet.
     ///
-    /// **One variant for all sixteen, rather than sixteen variants.** None of
-    /// them means anything yet, so a variant each would be sixteen names the
+    /// **One variant for all fifteen, rather than fifteen variants.** None of
+    /// them means anything yet, so a variant each would be fifteen names the
     /// parser never matches on. A release that gives one of these words a
-    /// grammar takes it out of the table and gives it a variant then, which is
-    /// where the variant earns its place.
+    /// grammar gives it a variant then, as [`TokenKind::Match`] has.
     Reserved(&'static str),
 
     // Operators.

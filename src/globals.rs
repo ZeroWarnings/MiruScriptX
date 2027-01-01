@@ -86,11 +86,9 @@ impl Globals {
     /// declares `print` gets the one it declared and every other file still
     /// gets the builtin.
     ///
-    /// Until v1.0 the order was the other way round, which was how a single
-    /// flat table behaved before modules existed. It meant `let print = 1`
-    /// wrote *over* the builtin's slot, and builtin slots are shared by every
-    /// module, so one file could silently break `print` inside a module it
-    /// imported. That contradicts the thing v0.8 was for.
+    /// The other order would let `let print = 1` write over the builtin's slot.
+    /// Every module shares that slot, so one file could break `print` inside a
+    /// module that it imports.
     pub fn slot_for(&mut self, module: ModuleId, name: &str) -> Option<u16> {
         if let Some(slot) = self.modules[module].get(name) {
             return Some(*slot);
