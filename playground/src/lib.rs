@@ -212,6 +212,29 @@ pub fn version() -> String {
     miruscriptx::VERSION.to_string()
 }
 
+/// How many builtins the language has.
+#[wasm_bindgen]
+pub fn builtin_count() -> usize {
+    miruscriptx::builtins::BUILTIN_NAMES.len()
+}
+
+/// The words with a grammar, in the order of section 2.5 of the specification.
+/// `match` is not here: it is one of the words that version 2 reserved.
+const WORDS: [&str; 16] = [
+    "fn", "let", "return", "if", "else", "while", "for", "in", "break", "continue", "import", "as",
+    "try", "true", "false", "nil",
+];
+
+/// Every word that a program cannot use as a name.
+#[wasm_bindgen]
+pub fn keywords() -> Vec<String> {
+    WORDS
+        .iter()
+        .chain(miruscriptx::token::RESERVED_WORDS.iter())
+        .map(|word| word.to_string())
+        .collect()
+}
+
 /// The example programs shipped with the language, as `(name, source)` pairs.
 ///
 /// Inlined at build time with `include_str!` rather than fetched, so the page
@@ -753,6 +776,35 @@ mod tests {
                 keywords.iter().any(|found| found == word),
                 "'{word}' was not coloured as a keyword; found {keywords:?}"
             );
+        }
+    }
+
+    /// Section 2.5 of the specification lists the words, and the page shows the
+    /// same ones in the same order.
+    #[test]
+    fn the_keywords_are_the_words_of_the_specification() {
+        let specification = include_str!("../../docs/specification.md");
+        let section = specification
+            .split("### 2.5 Keywords")
+            .nth(1)
+            .expect("the section about keywords");
+        let listed = section.split("```").nth(1).expect("the list of words");
+        assert_eq!(
+            keywords(),
+            listed.split_whitespace().collect::<Vec<&str>>(),
+            "the page shows other words than section 2.5"
+        );
+    }
+
+    /// The page asks the language for its numbers and its words. A number that
+    /// somebody types into the page is wrong after the next release.
+    #[test]
+    fn the_page_states_no_count_of_its_own() {
+        let page = include_str!("../web/index.html");
+        assert!(page.contains("All <span id=\"builtin-count\"></span> builtins"));
+        let script = include_str!("../web/main.js");
+        for call in ["builtin_count()", "keywords()"] {
+            assert!(script.contains(call), "the page does not call {call}");
         }
     }
 

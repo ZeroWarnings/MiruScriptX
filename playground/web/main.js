@@ -8,6 +8,8 @@ import init, {
   disassemble,
   highlight,
   version,
+  keywords,
+  builtin_count,
   examples as exampleCards,
   example_names,
   example_source,
@@ -440,39 +442,20 @@ async function loadFromFragment() {
 }
 
 /**
- * Fill the keyword chips from the language rather than from a list.
+ * Fill the keyword chips and the number of builtins from the language.
  *
- * Section 2.5 of the specification is the source: sixteen words, and the
- * lexer will colour exactly these. Asking the highlighter which of them it
- * calls a keyword would be circular, so this asks the simpler question, that
- * every one of them highlights as something rather than as a plain name.
+ * Nothing here is typed by hand: a list in this file was sixteen words behind
+ * the language, and the number was twenty-one behind.
  */
-function buildKeywords() {
-  const words = [
-    "fn",
-    "let",
-    "return",
-    "if",
-    "else",
-    "while",
-    "for",
-    "in",
-    "break",
-    "continue",
-    "import",
-    "as",
-    "try",
-    "true",
-    "false",
-    "nil",
-  ];
+function buildReference() {
   const fragment = document.createDocumentFragment();
-  for (const word of words) {
+  for (const word of keywords()) {
     const chip = document.createElement("span");
     chip.textContent = word;
     fragment.append(chip);
   }
   document.getElementById("keywords").replaceChildren(fragment);
+  document.getElementById("builtin-count").textContent = builtin_count();
 }
 
 async function main() {
@@ -489,7 +472,7 @@ async function main() {
   }
 
   buildCards();
-  buildKeywords();
+  buildReference();
 
   for (const control of [runButton, formatButton, shareButton]) {
     control.disabled = false;
