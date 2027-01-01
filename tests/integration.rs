@@ -2233,6 +2233,30 @@ fn read_until(terminal: &mut std::fs::File, text: &str) -> String {
     String::from_utf8(seen).expect("utf-8")
 }
 
+/// **A prompt is there before the person answers it.**
+///
+/// A prompt does not end its line, and standard output holds a line until it
+/// ends. So the terminal showed the question only after the answer.
+#[cfg(unix)]
+#[test]
+fn a_prompt_shows_before_the_line_is_typed() {
+    use std::io::Write;
+
+    let (mut child, mut terminal) =
+        start_on_a_terminal("let name = input(\"Name: \")\nprint(\"hello\", name)");
+    let mut waits = [nix::poll::PollFd::new(
+        std::os::fd::AsFd::as_fd(&terminal),
+        nix::poll::PollFlags::POLLIN,
+    )];
+    // Long enough for a slow machine, and nothing waits for it when it passes.
+    let shown = nix::poll::poll(&mut waits, 10_000u16).expect("the terminal answers");
+    terminal.write_all(b"Ada\n").expect("the line goes out");
+    let seen = read_until(&mut terminal, "hello Ada\r\n");
+    assert!(child.wait().expect("the program ends").success());
+    assert_eq!(shown, 1, "nothing was shown before the answer");
+    assert!(seen.starts_with("Name: "), "the terminal showed {seen:?}");
+}
+
 /// **`input` after `read_key` shows what the person types.**
 ///
 /// `read_key` turns that off, and with it the backspace key. A line needs both.

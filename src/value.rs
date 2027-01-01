@@ -24,6 +24,12 @@ pub trait Output {
     /// The program's result. `print` writes here.
     fn write(&mut self, text: &str);
 
+    /// Send on what [`Output::write`] still holds.
+    ///
+    /// For text that a person must see before the program goes on, and that
+    /// does not end its line, such as the prompt of `input`.
+    fn flush_output(&mut self);
+
     /// The program's diagnostics. `eprint` writes here.
     ///
     /// A host with one stream may send these to the same place as

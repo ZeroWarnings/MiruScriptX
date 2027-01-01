@@ -2005,7 +2005,10 @@ fn reset_colour(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String
 fn input(out: &mut dyn Output, input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     match args.as_slice() {
         [] => {}
-        [Value::Str(prompt)] => out.write(prompt.as_str()),
+        [Value::Str(prompt)] => {
+            out.write(prompt.as_str());
+            out.flush_output();
+        }
         [other] => {
             return Err(format!(
                 "input expects a string prompt but got a {}",

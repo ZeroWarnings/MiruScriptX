@@ -228,6 +228,12 @@ impl Output for Vm {
         }
     }
 
+    fn flush_output(&mut self) {
+        if self.output_error.is_none() {
+            self.output_error = self.out.flush().err();
+        }
+    }
+
     fn write_error(&mut self, text: &str) {
         // A failure here has nowhere to go: this is the stream that reports
         // failures.
