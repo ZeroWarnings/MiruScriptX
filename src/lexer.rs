@@ -628,30 +628,7 @@ impl Lexer {
                         column: name_column,
                     });
                 }
-                Some('\\') => {
-                    self.advance();
-                    match self.peek() {
-                        Some('n') => text.push('\n'),
-                        Some('t') => text.push('\t'),
-                        Some('r') => text.push('\r'),
-                        Some('\\') => text.push('\\'),
-                        Some('"') => text.push('"'),
-                        Some('0') => text.push('\0'),
-                        Some('u') => {
-                            text.push(self.read_unicode_escape(line, column)?);
-                            continue;
-                        }
-                        Some(other) => {
-                            return Err(MiruError::with_column(
-                                line,
-                                column,
-                                format!("unknown escape sequence '\\{other}'"),
-                            ));
-                        }
-                        None => return Err(unterminated()),
-                    }
-                    self.advance();
-                }
+                Some('\\') => text.push(self.read_escape(line, column)?),
                 Some(c) => {
                     text.push(c);
                     self.advance();
@@ -669,57 +646,18 @@ impl Lexer {
         let mut value = String::new();
         loop {
             match self.peek() {
-                None => {
-                    return Err(MiruError::with_column(
-                        line,
-                        column,
-                        "unterminated string literal",
-                    ))
-                }
                 Some('"') => {
                     self.advance();
                     break;
                 }
-                Some('\n') => {
+                None | Some('\n') => {
                     return Err(MiruError::with_column(
                         line,
                         column,
                         "unterminated string literal",
                     ));
                 }
-                Some('\\') => {
-                    self.advance();
-                    match self.peek() {
-                        Some('n') => value.push('\n'),
-                        Some('t') => value.push('\t'),
-                        Some('r') => value.push('\r'),
-                        Some('\\') => value.push('\\'),
-                        Some('"') => value.push('"'),
-                        Some('0') => value.push('\0'),
-                        // Each escape above is one character, which the advance
-                        // below steps over. This one is not, and consumes its
-                        // own text, so it goes straight back round the loop.
-                        Some('u') => {
-                            value.push(self.read_unicode_escape(line, column)?);
-                            continue;
-                        }
-                        Some(other) => {
-                            return Err(MiruError::with_column(
-                                line,
-                                column,
-                                format!("unknown escape sequence '\\{other}'"),
-                            ));
-                        }
-                        None => {
-                            return Err(MiruError::with_column(
-                                line,
-                                column,
-                                "unterminated string literal",
-                            ));
-                        }
-                    }
-                    self.advance();
-                }
+                Some('\\') => value.push(self.read_escape(line, column)?),
                 Some(c) => {
                     value.push(c);
                     self.advance();
@@ -727,6 +665,26 @@ impl Lexer {
             }
         }
         Ok(Token::new(TokenKind::Str(value), line, column))
+    }
+
+    /// Read an escape, with the position on the backslash, and give back the
+    /// character it names.
+    fn read_escape(&mut self, line: usize, column: usize) -> Result<char, MiruError> {
+        self.advance(); // consume the backslash
+        let fail = |message: String| MiruError::with_column(line, column, message);
+        let character = match self.peek() {
+            Some('n') => '\n',
+            Some('t') => '\t',
+            Some('r') => '\r',
+            Some('\\') => '\\',
+            Some('"') => '"',
+            Some('0') => '\0',
+            Some('u') => return self.read_unicode_escape(line, column),
+            Some(other) => return Err(fail(format!("unknown escape sequence '\\{other}'"))),
+            None => return Err(fail("unterminated string literal".to_string())),
+        };
+        self.advance();
+        Ok(character)
     }
 
     /// Read a `\u{...}` escape, with the position on the `u`, and give back the
