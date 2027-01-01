@@ -65,18 +65,21 @@ impl Migration {
 /// Fails only when the program does not lex or parse, because a file that is
 /// not a program has nothing to migrate.
 pub fn migrate(source: &str) -> Result<Migration, MiruError> {
+    let program = match parse_1x(source) {
+        Ok(program) => program,
+        // `match x { .. }` is not a version 1 program, and complaining about it
+        // in version 1 terms would call a program that runs broken. A file that
+        // version 2 reads is one that somebody has migrated or never had to.
+        Err(_) if crate::parse_program(source).is_ok() => {
+            return Ok(Migration {
+                source: source.to_string(),
+                renames: Vec::new(),
+                notes: Vec::new(),
+            });
+        }
+        Err(error) => return Err(error),
+    };
     let (renamed, renames, unsure) = rename_reserved(source)?;
-    // Parsed from the tokens this module already read, rather than through
-    // `crate::parse_program`, which lexes with the version 2 rules. The program
-    // being migrated is the one those rules refuse, and a note has to point at
-    // a line in the file the author has, so both passes read the original.
-    let (tokens, _) = Lexer::tokenize_1x_with_spans(source)?;
-    let program = crate::parser::Parser::parse(tokens).map_err(|errors| {
-        errors
-            .into_iter()
-            .next()
-            .expect("a failed parse has at least one error")
-    })?;
     let mut notes = notes_for(&program);
     notes.extend(unsure);
     notes.sort_by_key(|note| note.line);
@@ -84,6 +87,21 @@ pub fn migrate(source: &str) -> Result<Migration, MiruError> {
         source: renamed,
         renames,
         notes,
+    })
+}
+
+/// Parse a program the way version 1 read it.
+///
+/// From the version 1 tokens rather than through `crate::parse_program`, which
+/// lexes with the version 2 rules. The program being migrated is the one those
+/// rules refuse, and a note has to point at a line in the file the author has.
+fn parse_1x(source: &str) -> Result<Vec<Stmt>, MiruError> {
+    let (tokens, _) = Lexer::tokenize_1x_with_spans(source)?;
+    crate::parser::Parser::parse(tokens).map_err(|errors| {
+        errors
+            .into_iter()
+            .next()
+            .expect("a failed parse has at least one error")
     })
 }
 
@@ -851,7 +869,22 @@ mod tests {
     }
 
     #[test]
+    fn a_version_2_program_has_nothing_to_change() {
+        for source in [
+            "match x { 1 { print(1) } else { } }\n",
+            "let a = match (x) { 1 { m.b } else { slice(a, -1, 2) } }\n",
+        ] {
+            let migration = run(source);
+            assert!(migration.is_empty());
+            assert_eq!(migration.source, source);
+        }
+    }
+
+    #[test]
     fn a_program_that_does_not_parse_says_so() {
         assert!(migrate("let = 1\n").is_err());
+        // Wrong in both versions, so the version 1 reading is the one to show.
+        let error = migrate("let loop = 1\nlet = 2\n").unwrap_err();
+        assert_eq!(error.line, 2);
     }
 }
