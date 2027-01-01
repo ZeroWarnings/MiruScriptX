@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use crate::globals::Globals;
 use crate::value::{
-    Ambient, Builtin, Colour, HostBuiltin, HostFn, Input, NativeFn, Output, System, Value,
+    Ambient, ArrayBody, Builtin, Colour, HostBuiltin, HostFn, Input, MapBody, NativeFn, Output,
+    System, Value,
 };
 
 /// Register every builtin into a program's globals.
@@ -146,6 +147,38 @@ fn wrong_type(name: &str, wanted: &str, value: &Value) -> String {
     format!("{name} expects {wanted} but got a {}", value.type_name())
 }
 
+/// The integer in an argument, or the message that `wrong_type` gives.
+fn int_arg(name: &str, wanted: &str, value: &Value) -> Result<i64, String> {
+    match value {
+        Value::Int(n) => Ok(*n),
+        other => Err(wrong_type(name, wanted, other)),
+    }
+}
+
+/// The string in an argument, or the message that `wrong_type` gives.
+fn str_arg<'a>(name: &str, wanted: &str, value: &'a Value) -> Result<&'a str, String> {
+    match value {
+        Value::Str(s) => Ok(s),
+        other => Err(wrong_type(name, wanted, other)),
+    }
+}
+
+/// The array in an argument, or the message that `wrong_type` gives.
+fn array_arg<'a>(name: &str, wanted: &str, value: &'a Value) -> Result<&'a ArrayBody, String> {
+    match value {
+        Value::Array(items) => Ok(items),
+        other => Err(wrong_type(name, wanted, other)),
+    }
+}
+
+/// The map in an argument, or the message that `wrong_type` gives.
+fn map_arg<'a>(name: &str, value: &'a Value) -> Result<&'a MapBody, String> {
+    match value {
+        Value::Map(entries) => Ok(entries),
+        other => Err(wrong_type(name, "a map", other)),
+    }
+}
+
 /// `print(...)` writes its arguments separated by spaces, then a newline.
 fn print(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     // One at a time, so that many long arguments are never in one string.
@@ -209,10 +242,7 @@ fn eprint(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Res
 /// of the specification with the other limits.
 fn exit(out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("exit", &args, 1)?;
-    let code = match &args[0] {
-        Value::Int(n) => *n,
-        other => return Err(wrong_type("exit", "an int", other)),
-    };
+    let code = int_arg("exit", "an int", &args[0])?;
     if !(0..=255).contains(&code) {
         return Err(format!("exit code must be from 0 to 255 but got {code}"));
     }
@@ -234,13 +264,9 @@ fn len(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
 /// `push(array, value)` appends to an array in place and returns the array.
 fn push(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("push", &args, 2)?;
-    match &args[0] {
-        Value::Array(items) => {
-            items.borrow_mut().push(args[1].clone());
-            Ok(args[0].clone())
-        }
-        other => Err(wrong_type("push", "an array as its first argument", other)),
-    }
+    let items = array_arg("push", "an array as its first argument", &args[0])?;
+    items.borrow_mut().push(args[1].clone());
+    Ok(args[0].clone())
 }
 
 /// `insert(array, index, value)` puts a value at a position, in place, and
@@ -265,39 +291,28 @@ fn insert(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     check_arity("insert", &args, 3)?;
-    let index = match &args[1] {
-        Value::Int(n) => *n,
-        other => return Err(wrong_type("insert", "an integer index", other)),
-    };
-    match &args[0] {
-        Value::Array(items) => {
-            let mut items = items.borrow_mut();
-            let len = items.len();
-            // One past the end is allowed and appends, which is what makes
-            // `insert(a, len(a), v)` the same as `push`. A negative index counts
-            // back from the end, so `insert(a, -1, v)` puts the new element
-            // where `a[-1]` is and pushes the last one along. That is the
-            // reading that agrees with `[]`: both give `-1` the same element.
-            //
-            // `resolve_index` is not used here because its range stops at
-            // `len - 1`, and inserting has one more legal position than
-            // indexing does.
-            let at = if index < 0 { index + len as i64 } else { index };
-            if at < 0 || at > len as i64 {
-                return Err(format!(
-                    "index {index} is out of range for inserting into an array of length {len}"
-                ));
-            }
-            items.insert(at as usize, args[2].clone());
-            drop(items);
-            Ok(args[0].clone())
-        }
-        other => Err(wrong_type(
-            "insert",
-            "an array as its first argument",
-            other,
-        )),
+    let index = int_arg("insert", "an integer index", &args[1])?;
+    let items = array_arg("insert", "an array as its first argument", &args[0])?;
+    let mut items = items.borrow_mut();
+    let len = items.len();
+    // One past the end is allowed and appends, which is what makes
+    // `insert(a, len(a), v)` the same as `push`. A negative index counts
+    // back from the end, so `insert(a, -1, v)` puts the new element
+    // where `a[-1]` is and pushes the last one along. That is the
+    // reading that agrees with `[]`: both give `-1` the same element.
+    //
+    // `resolve_index` is not used here because its range stops at
+    // `len - 1`, and inserting has one more legal position than
+    // indexing does.
+    let at = if index < 0 { index + len as i64 } else { index };
+    if at < 0 || at > len as i64 {
+        return Err(format!(
+            "index {index} is out of range for inserting into an array of length {len}"
+        ));
     }
+    items.insert(at as usize, args[2].clone());
+    drop(items);
+    Ok(args[0].clone())
 }
 
 /// `str(value)` converts any value to its display string.
@@ -400,17 +415,12 @@ const MAX_RANGE_VALUES: usize = 50_000_000;
 /// `keys(map)` returns an array of the map's keys, in sorted order.
 fn keys(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("keys", &args, 1)?;
-    match &args[0] {
-        Value::Map(entries) => {
-            let items: Vec<Value> = entries
-                .borrow()
-                .keys()
-                .map(|key| Value::Str(Rc::new(key.clone())))
-                .collect();
-            Ok(Value::array(items))
-        }
-        other => Err(wrong_type("keys", "a map", other)),
-    }
+    let items = map_arg("keys", &args[0])?
+        .borrow()
+        .keys()
+        .map(|key| Value::Str(Rc::new(key.clone())))
+        .collect();
+    Ok(Value::array(items))
 }
 
 /// `values(map)` returns an array of the map's values, in key order.
@@ -420,26 +430,17 @@ fn values(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     check_arity("values", &args, 1)?;
-    match &args[0] {
-        Value::Map(entries) => {
-            let items: Vec<Value> = entries.borrow().values().cloned().collect();
-            Ok(Value::array(items))
-        }
-        other => Err(wrong_type("values", "a map", other)),
-    }
+    let entries = map_arg("values", &args[0])?;
+    let items = entries.borrow().values().cloned().collect();
+    Ok(Value::array(items))
 }
 
 /// `has(map, key)` reports whether the map contains the given string key.
 fn has(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("has", &args, 2)?;
-    let key = match &args[1] {
-        Value::Str(s) => s.to_string(),
-        other => return Err(wrong_type("has", "a string key", other)),
-    };
-    match &args[0] {
-        Value::Map(entries) => Ok(Value::Bool(entries.borrow().contains_key(&key))),
-        other => Err(wrong_type("has", "a map", other)),
-    }
+    let key = str_arg("has", "a string key", &args[1])?;
+    let entries = map_arg("has", &args[0])?;
+    Ok(Value::Bool(entries.borrow().contains_key(key)))
 }
 
 /// `remove(map, key)` takes the key out of the map and gives the value it held,
@@ -470,23 +471,16 @@ fn remove(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     check_arity("remove", &args, 2)?;
-    let key = match &args[1] {
-        Value::Str(s) => s.as_str(),
-        other => return Err(wrong_type("remove", "a string key", other)),
-    };
-    match &args[0] {
-        Value::Map(entries) => Ok(entries.borrow_mut().remove(key).unwrap_or(Value::Nil)),
-        other => Err(wrong_type("remove", "a map", other)),
-    }
+    let key = str_arg("remove", "a string key", &args[1])?;
+    let entries = map_arg("remove", &args[0])?;
+    Ok(entries.borrow_mut().remove(key).unwrap_or(Value::Nil))
 }
 
 /// `upper(s)` returns the string with every letter upper-cased.
 fn upper(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("upper", &args, 1)?;
-    match &args[0] {
-        Value::Str(s) => Ok(Value::Str(Rc::new(s.to_uppercase()))),
-        other => Err(wrong_type("upper", "a string", other)),
-    }
+    let s = str_arg("upper", "a string", &args[0])?;
+    Ok(Value::Str(Rc::new(s.to_uppercase())))
 }
 
 /// `copy(v)` gives a value that shares nothing with `v` at the top level.
@@ -527,22 +521,17 @@ fn repeat(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     check_arity("repeat", &args, 2)?;
-    let Value::Str(s) = &args[0] else {
-        return Err(wrong_type("repeat", "a string", &args[0]));
-    };
-    let Value::Int(count) = &args[1] else {
-        return Err(wrong_type("repeat", "an int count", &args[1]));
-    };
+    let s = str_arg("repeat", "a string", &args[0])?;
+    let count = int_arg("repeat", "an int count", &args[1])?;
     // Zero gives the empty string, which is what the hand-written loop did and
     // is worth keeping: a builtin that refused zero would be a step back for
     // every caller whose count is computed.
-    if *count < 0 {
+    if count < 0 {
         return Err(format!(
             "repeat expects a count of 0 or more but got {count}"
         ));
     }
-    let times =
-        usize::try_from(*count).map_err(|_| format!("repeat count {count} is too large"))?;
+    let times = usize::try_from(count).map_err(|_| format!("repeat count {count} is too large"))?;
     // Refuse a result too large to build rather than aborting on the
     // allocation, in the shape section 5.2 uses for integer overflow.
     s.chars()
@@ -575,13 +564,9 @@ fn pad_to(name: &str, args: &[Value], on_the_left: bool) -> Result<Value, String
             args.len()
         ));
     }
-    let Value::Str(s) = &args[0] else {
-        return Err(wrong_type(name, "a string", &args[0]));
-    };
-    let Value::Int(width) = &args[1] else {
-        return Err(wrong_type(name, "an int width", &args[1]));
-    };
-    if *width < 0 {
+    let s = str_arg(name, "a string", &args[0])?;
+    let width = int_arg(name, "an int width", &args[1])?;
+    if width < 0 {
         return Err(format!(
             "{name} expects a width of 0 or more but got {width}"
         ));
@@ -609,7 +594,7 @@ fn pad_to(name: &str, args: &[Value], on_the_left: bool) -> Result<Value, String
     // lines up. Measuring in bytes is what makes a naive implementation wrong
     // in exactly the case padding exists to handle.
     let have = s.chars().count();
-    let want = *width as usize;
+    let want = width as usize;
     // Already long enough: unchanged rather than cut. Losing text to make a
     // column line up is a worse failure than a ragged column, and a caller who
     // wants it cut has `slice`.
@@ -629,7 +614,7 @@ fn pad_to(name: &str, args: &[Value], on_the_left: bool) -> Result<Value, String
     }
     let fill: String = std::iter::repeat_n(fill, want - have).collect();
     let padded = if on_the_left {
-        fill + s.as_str()
+        fill + s
     } else {
         s.to_string() + &fill
     };
@@ -668,21 +653,17 @@ fn pad_right(
 /// and not the first of the four bytes an emoji is stored in.
 fn ord(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("ord", &args, 1)?;
-    match &args[0] {
-        Value::Str(s) => {
-            let mut chars = s.chars();
-            match (chars.next(), chars.next()) {
-                (Some(only), None) => Ok(Value::Int(only as i64)),
-                // Counted rather than described, so the message says which
-                // mistake was made: an empty string and a whole word are
-                // different errors with the same cause.
-                _ => Err(format!(
-                    "ord expects a string of one character but got one of {}",
-                    s.chars().count()
-                )),
-            }
-        }
-        other => Err(wrong_type("ord", "a string", other)),
+    let s = str_arg("ord", "a string", &args[0])?;
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(only), None) => Ok(Value::Int(only as i64)),
+        // Counted rather than described, so the message says which
+        // mistake was made: an empty string and a whole word are
+        // different errors with the same cause.
+        _ => Err(format!(
+            "ord expects a string of one character but got one of {}",
+            s.chars().count()
+        )),
     }
 }
 
@@ -700,19 +681,17 @@ fn ord(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
 /// property the golden corpus pins.
 fn chr(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("chr", &args, 1)?;
-    let Value::Int(n) = &args[0] else {
-        return Err(wrong_type("chr", "an int", &args[0]));
-    };
+    let n = int_arg("chr", "an int", &args[0])?;
     // Spelled in hex, matching the escape this agrees with, even though the
     // argument is usually written in decimal. A number too big or too small to
     // be a code point at all is reported as itself instead: rendering -1 in
     // hex gives '\u{FFFFFFFFFFFFFFFF}', which describes the bits rather than
     // the mistake.
-    let refuse = || match u32::try_from(*n) {
+    let refuse = || match u32::try_from(n) {
         Ok(code) => format!("'\\u{{{code:X}}}' is not a character"),
         Err(_) => format!("{n} is not a character"),
     };
-    let code = u32::try_from(*n).map_err(|_| refuse())?;
+    let code = u32::try_from(n).map_err(|_| refuse())?;
     match char::from_u32(code) {
         Some(found) => Ok(Value::Str(Rc::new(found.to_string()))),
         None => Err(refuse()),
@@ -722,19 +701,15 @@ fn chr(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
 /// `lower(s)` returns the string with every letter lower-cased.
 fn lower(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("lower", &args, 1)?;
-    match &args[0] {
-        Value::Str(s) => Ok(Value::Str(Rc::new(s.to_lowercase()))),
-        other => Err(wrong_type("lower", "a string", other)),
-    }
+    let s = str_arg("lower", "a string", &args[0])?;
+    Ok(Value::Str(Rc::new(s.to_lowercase())))
 }
 
 /// `trim(s)` returns the string with leading and trailing whitespace removed.
 fn trim(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("trim", &args, 1)?;
-    match &args[0] {
-        Value::Str(s) => Ok(Value::Str(Rc::new(s.trim().to_string()))),
-        other => Err(wrong_type("trim", "a string", other)),
-    }
+    let s = str_arg("trim", "a string", &args[0])?;
+    Ok(Value::Str(Rc::new(s.trim().to_string())))
 }
 
 /// The longest string `replace` and `join` will build, in bytes.
@@ -924,13 +899,10 @@ fn ends_with(
 /// `pop(array)` removes and returns the last element; an empty array is an error.
 fn pop(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("pop", &args, 1)?;
-    match &args[0] {
-        Value::Array(items) => items
-            .borrow_mut()
-            .pop()
-            .ok_or_else(|| "pop from an empty array".to_string()),
-        other => Err(wrong_type("pop", "an array", other)),
-    }
+    array_arg("pop", "an array", &args[0])?
+        .borrow_mut()
+        .pop()
+        .ok_or_else(|| "pop from an empty array".to_string())
 }
 
 /// `index_of(array, value)` returns the index of the first element equal to
@@ -941,24 +913,20 @@ fn index_of(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     check_arity("index_of", &args, 2)?;
-    match &args[0] {
-        Value::Array(items) => {
-            // A loop rather than `position`, because a comparison can now refuse
-            // and a closure cannot carry that out of an iterator adaptor. The
-            // refusal has to travel: swallowing it would answer "not present",
-            // which is the wrong answer rather than no answer.
-            let items = items.borrow();
-            for (index, item) in items.iter().enumerate() {
-                if item.equals(&args[1])? {
-                    return Ok(Value::Int(index as i64));
-                }
-            }
-            // `nil`, not `-1`. See `find`: since this release `-1` is the last
-            // element, so `a[index_of(a, missing)]` would answer with it.
-            Ok(Value::Nil)
+    let items = array_arg("index_of", "an array", &args[0])?;
+    // A loop rather than `position`, because a comparison can now refuse
+    // and a closure cannot carry that out of an iterator adaptor. The
+    // refusal has to travel: swallowing it would answer "not present",
+    // which is the wrong answer rather than no answer.
+    let items = items.borrow();
+    for (index, item) in items.iter().enumerate() {
+        if item.equals(&args[1])? {
+            return Ok(Value::Int(index as i64));
         }
-        other => Err(wrong_type("index_of", "an array", other)),
     }
+    // `nil`, not `-1`. See `find`: since this release `-1` is the last
+    // element, so `a[index_of(a, missing)]` would answer with it.
+    Ok(Value::Nil)
 }
 
 /// Resolve a half-open `[start, end)` range, counting a negative bound from the
@@ -987,14 +955,8 @@ fn clamp_range(start: i64, end: i64, len: usize) -> (usize, usize) {
 /// the sequence bounds.
 fn slice(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("slice", &args, 3)?;
-    let start = match &args[1] {
-        Value::Int(n) => *n,
-        other => return Err(wrong_type("slice", "an integer start", other)),
-    };
-    let end = match &args[2] {
-        Value::Int(n) => *n,
-        other => return Err(wrong_type("slice", "an integer end", other)),
-    };
+    let start = int_arg("slice", "an integer start", &args[1])?;
+    let end = int_arg("slice", "an integer end", &args[2])?;
     match &args[0] {
         Value::Array(items) => {
             let items = items.borrow();
@@ -1201,7 +1163,7 @@ fn modulo(
                 .map(Value::Int)
                 .ok_or_else(|| "integer overflow in mod".to_string())
         }
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+        _ => {
             let n = number_arg("mod", &args[0])?;
             let d = number_arg("mod", &args[1])?;
             if d == 0.0 {
@@ -1219,10 +1181,6 @@ fn modulo(
             }
             Ok(Value::Float(result))
         }
-        (other, _) if !matches!(other, Value::Int(_) | Value::Float(_)) => {
-            Err(wrong_type("mod", "numbers", other))
-        }
-        (_, other) => Err(wrong_type("mod", "numbers", other)),
     }
 }
 
@@ -1293,10 +1251,7 @@ fn fold_numbers(
     step_float: fn(f64, f64) -> f64,
 ) -> Result<Value, String> {
     check_arity(name, &args, 1)?;
-    let items = match &args[0] {
-        Value::Array(items) => items,
-        other => return Err(wrong_type(name, "an array", other)),
-    };
+    let items = array_arg(name, "an array", &args[0])?;
 
     let mut whole = identity;
     let mut fraction: Option<f64> = None;
@@ -1535,22 +1490,16 @@ fn args(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String> {
 /// `import` does. Section 8 of the specification states the difference and why.
 fn read_file(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String> {
     check_arity("read_file", &args, 1)?;
-    match &args[0] {
-        Value::Str(path) => system.read_file(path).map(|text| Value::Str(Rc::new(text))),
-        other => Err(wrong_type("read_file", "a string path", other)),
-    }
+    let path = str_arg("read_file", "a string path", &args[0])?;
+    system.read_file(path).map(|text| Value::Str(Rc::new(text)))
 }
 
 /// `write_file(path, contents)` writes the string, replacing what was there.
 fn write_file(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String> {
     check_arity("write_file", &args, 2)?;
-    match (&args[0], &args[1]) {
-        (Value::Str(path), Value::Str(contents)) => {
-            system.write_file(path, contents).map(|()| Value::Nil)
-        }
-        (Value::Str(_), other) => Err(wrong_type("write_file", "a string to write", other)),
-        (other, _) => Err(wrong_type("write_file", "a string path", other)),
-    }
+    let path = str_arg("write_file", "a string path", &args[0])?;
+    let contents = str_arg("write_file", "a string to write", &args[1])?;
+    system.write_file(path, contents).map(|()| Value::Nil)
 }
 
 /// `file_exists(path)` says whether there is a file at the path.
@@ -1561,10 +1510,8 @@ fn write_file(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String
 /// the read itself still refuses if it is tried anyway.
 fn file_exists(system: &mut dyn System, args: Vec<Value>) -> Result<Value, String> {
     check_arity("file_exists", &args, 1)?;
-    match &args[0] {
-        Value::Str(path) => Ok(Value::Bool(system.file_exists(path))),
-        other => Err(wrong_type("file_exists", "a string path", other)),
-    }
+    let path = str_arg("file_exists", "a string path", &args[0])?;
+    Ok(Value::Bool(system.file_exists(path)))
 }
 
 /// `now()` gives the milliseconds since 1970-01-01T00:00:00Z.
@@ -1600,10 +1547,7 @@ fn now(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
 /// `BrowserClock::sleep_millis`. `try` catches it.
 fn sleep(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("sleep", &args, 1)?;
-    let millis = match &args[0] {
-        Value::Int(n) => *n,
-        other => return Err(wrong_type("sleep", "an int number of milliseconds", other)),
-    };
+    let millis = int_arg("sleep", "an int number of milliseconds", &args[0])?;
     if millis < 0 {
         return Err(format!(
             "sleep expects a number of milliseconds that is not negative but got {millis}"
@@ -1633,16 +1577,8 @@ fn random(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
 /// be a guess about which.
 fn random_int(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("random_int", &args, 2)?;
-    let bound = |value: &Value, which: &str| match value {
-        Value::Int(n) => Ok(*n),
-        other => Err(wrong_type(
-            "random_int",
-            &format!("an int {which} bound"),
-            other,
-        )),
-    };
-    let low = bound(&args[0], "low")?;
-    let high = bound(&args[1], "high")?;
+    let low = int_arg("random_int", "an int low bound", &args[0])?;
+    let high = int_arg("random_int", "an int high bound", &args[1])?;
     if low > high {
         return Err(format!(
             "random_int expects a low bound not above the high bound but got {low} and {high}"
@@ -1661,13 +1597,8 @@ fn random_int(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> 
 /// value to refuse: the generator has 2^64 states and every integer names one.
 fn seed(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("seed", &args, 1)?;
-    match &args[0] {
-        Value::Int(n) => {
-            ambient.set_seed(*n);
-            Ok(Value::Nil)
-        }
-        other => Err(wrong_type("seed", "an int", other)),
-    }
+    ambient.set_seed(int_arg("seed", "an int", &args[0])?);
+    Ok(Value::Nil)
 }
 
 /// `read_key()` gives the next key, without waiting for a line.
@@ -1742,12 +1673,8 @@ fn clear(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
 /// implementation's business.
 fn move_to(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
     check_arity("move_to", &args, 2)?;
-    let coordinate = |value: &Value, which: &str| match value {
-        Value::Int(n) => Ok(*n),
-        other => Err(wrong_type("move_to", &format!("an int {which}"), other)),
-    };
-    let column = coordinate(&args[0], "column")?;
-    let row = coordinate(&args[1], "row")?;
+    let column = int_arg("move_to", "an int column", &args[0])?;
+    let row = int_arg("move_to", "an int row", &args[1])?;
     ambient.screen().move_to(column, row).map(|()| Value::Nil)
 }
 
@@ -1794,9 +1721,7 @@ fn term_size(ambient: &mut Ambient, args: Vec<Value>) -> Result<Value, String> {
 /// also when the output is a file. A host that does nothing for a file would
 /// hide the mistake until somebody ran the program on a terminal.
 fn colour_argument(name: &str, value: &Value) -> Result<Colour, String> {
-    let Value::Str(text) = value else {
-        return Err(wrong_type(name, "a string", value));
-    };
+    let text = str_arg(name, "a string", value)?;
     Colour::from_name(text).ok_or_else(|| {
         format!(
             "{name} does not know the colour '{text}'. The colours are {}, and \
