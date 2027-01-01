@@ -528,9 +528,10 @@ give `inf`.
 These give an infinity:
 
 - `float("inf")` and `float("-inf")`, and `float` of a number that is too large,
-  such as `float("1e999")`.
+  such as `float("1e999")`. A float literal that is too large gives one too.
 - `+`, `-`, `*`, `/`, `sum`, `product`, and `pow`, when the result is too large.
   `float("1e308") * 10` is `inf`.
+- `pow` of zero with a negative exponent. `pow(0, -1)` is `inf`.
 
 These give a not-a-number:
 
@@ -944,7 +945,8 @@ A function that reaches its end without a `return` gives `nil`.
 
 A function can call itself by its name, at the top level and inside a block.
 Inside a block, a function can use its own name and the names that come before
-it. At the top level, a function can also use a name that the file makes later.
+it in the block. Each function can also use a name that the file makes later at
+the top level.
 
 ```
 fn outer(n) {
@@ -1554,6 +1556,11 @@ array does not change that: `map([], nil)` is an error and not `[]`. Version 1
 checked only `sort` eagerly, so the other three found out at the first call, and
 an array with no elements makes no call.
 
+**`sort`, `min`, and `max` compare numbers by their exact values.** They do not
+change an integer to a float first, as an operator does (section 5.2).
+`9007199254740993 == 9007199254740992.0` is `true`, and `sort` puts the float
+first.
+
 **The sort is stable.** Two elements with equal keys keep the order they had.
 This makes a sort by two keys two sorts, the less important key first:
 
@@ -1810,6 +1817,10 @@ The value stack has no limit. Only the call depth stops recursion.
 `join` refuse one call that asks for too much. A loop that makes a string or an
 array longer with no end, or a `read_file` of a device that has no end, uses
 memory until the operating system stops the program.
+
+A value that holds itself keeps its memory until the program ends, together with
+each value that it holds. An inner function that uses its own name is such a
+value. It also holds the outer variables that it uses.
 
 The language also has no limit for a chain of imports, where each module imports
 the next one. A chain of many thousand modules can stop the process with no
