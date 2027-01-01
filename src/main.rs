@@ -282,18 +282,23 @@ fn run_file(args: &[String]) -> ExitCode {
     }
 }
 
-fn fmt_file(args: &[String]) -> ExitCode {
+/// The one file that `fmt` or `migrate` was given, and whether to rewrite it.
+fn file_and_write<'a>(command: &str, args: &'a [String]) -> Result<(&'a str, bool), ExitCode> {
     let mut write = false;
     let mut path: Option<&str> = None;
     for arg in args {
         match arg.as_str() {
             "--write" | "-w" => write = true,
             other if other.starts_with('-') => {
-                return usage_error(&format!("unknown option '{other}' for 'fmt'"));
+                return Err(usage_error(&format!(
+                    "unknown option '{other}' for '{command}'"
+                )));
             }
             other => {
                 if path.is_some() {
-                    return usage_error("the 'fmt' command takes a single file path");
+                    return Err(usage_error(&format!(
+                        "the '{command}' command takes a single file path"
+                    )));
                 }
                 path = Some(other);
             }
@@ -301,7 +306,17 @@ fn fmt_file(args: &[String]) -> ExitCode {
     }
 
     let Some(path) = path else {
-        return usage_error("the 'fmt' command needs a file path");
+        return Err(usage_error(&format!(
+            "the '{command}' command needs a file path"
+        )));
+    };
+    Ok((path, write))
+}
+
+fn fmt_file(args: &[String]) -> ExitCode {
+    let (path, write) = match file_and_write("fmt", args) {
+        Ok(found) => found,
+        Err(code) => return code,
     };
 
     let source = match read_source(path) {
@@ -440,25 +455,9 @@ fn fill(
 fn migrate_file(args: &[String]) -> ExitCode {
     use std::fmt::Write;
 
-    let mut write = false;
-    let mut path: Option<&str> = None;
-    for arg in args {
-        match arg.as_str() {
-            "--write" | "-w" => write = true,
-            other if other.starts_with('-') => {
-                return usage_error(&format!("unknown option '{other}' for 'migrate'"));
-            }
-            other => {
-                if path.is_some() {
-                    return usage_error("the 'migrate' command takes a single file path");
-                }
-                path = Some(other);
-            }
-        }
-    }
-
-    let Some(path) = path else {
-        return usage_error("the 'migrate' command needs a file path");
+    let (path, write) = match file_and_write("migrate", args) {
+        Ok(found) => found,
+        Err(code) => return code,
     };
 
     let source = match read_source(path) {
