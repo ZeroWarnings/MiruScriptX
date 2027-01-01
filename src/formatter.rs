@@ -106,17 +106,13 @@ impl Printer<'_> {
                 else_branch,
             } => {
                 let header = format!("if {} {{", fmt_expr(condition));
-                let header = self.attach_trailing(stmt.line, header);
-                self.push_line(indent, header);
+                self.push_code(stmt.line, indent, header);
                 self.print_block(then_branch, first_line(else_branch), indent + 1);
                 self.print_else(else_branch, indent);
             }
             StmtKind::While { condition, body } => {
                 let header = format!("while {} {{", fmt_expr(condition));
-                let header = self.attach_trailing(stmt.line, header);
-                self.push_line(indent, header);
-                self.print_stmts(body, indent + 1);
-                self.push_line(indent, "}".to_string());
+                self.print_simple_block(stmt.line, header, body, indent);
             }
             StmtKind::For {
                 name,
@@ -129,15 +125,11 @@ impl Printer<'_> {
                     fmt_bound(name, value),
                     fmt_expr(iterable)
                 );
-                let header = self.attach_trailing(stmt.line, header);
-                self.push_line(indent, header);
-                self.print_stmts(body, indent + 1);
-                self.push_line(indent, "}".to_string());
+                self.print_simple_block(stmt.line, header, body, indent);
             }
             StmtKind::Match { subject, arms, .. } => {
                 let header = format!("match {} {{", fmt_expr(subject));
-                let header = self.attach_trailing(stmt.line, header);
-                self.push_line(indent, header);
+                self.push_code(stmt.line, indent, header);
                 for (index, arm) in arms.iter().enumerate() {
                     match arm.cases.first() {
                         Some(case) => self.emit_leading(case.line, indent + 1),
@@ -158,18 +150,21 @@ impl Printer<'_> {
             }
             StmtKind::Function { name, params, body } => {
                 let header = format!("fn {name}({}) {{", fmt_params(params));
-                let header = self.attach_trailing(stmt.line, header);
-                self.push_line(indent, header);
-                self.print_stmts(body, indent + 1);
-                self.push_line(indent, "}".to_string());
+                self.print_simple_block(stmt.line, header, body, indent);
             }
             // Every other statement fits on a single line.
             _ => {
                 let text = stmt_inline(stmt);
-                let text = self.attach_trailing(stmt.line, text);
-                self.push_line(indent, text);
+                self.push_code(stmt.line, indent, text);
             }
         }
+    }
+
+    /// Print a statement that is one header and one block.
+    fn print_simple_block(&mut self, line: usize, header: String, body: &[Stmt], indent: usize) {
+        self.push_code(line, indent, header);
+        self.print_stmts(body, indent + 1);
+        self.push_line(indent, "}".to_string());
     }
 
     /// Print the `else` arm of an `if`, folding `else { if ... }` into the
@@ -200,8 +195,7 @@ impl Printer<'_> {
                     line,
                 }] => {
                     let header = format!("{opening} if {} {{", fmt_expr(condition));
-                    let header = self.attach_trailing(*line, header);
-                    self.push_line(indent, header);
+                    self.push_code(*line, indent, header);
                     self.print_block(then_branch, first_line(else_branch), indent + 1);
                     rest = else_branch;
                 }
@@ -264,16 +258,17 @@ impl Printer<'_> {
         self.push_line(indent, render_comment(&comment.text));
     }
 
-    /// If a comment trails code on `line`, append it to `text` and consume it.
-    fn attach_trailing(&mut self, line: usize, text: String) -> String {
+    /// Write a line of code that started on `line` of the source, with the
+    /// comment that trails it there, if it has one.
+    fn push_code(&mut self, line: usize, indent: usize, mut text: String) {
         if let Some(comment) = self.comments.get(self.idx) {
             if !comment.own_line && comment.line == line {
-                let rendered = render_comment(&comment.text);
+                text.push_str("  ");
+                text.push_str(&render_comment(&comment.text));
                 self.idx += 1;
-                return format!("{text}  {rendered}");
             }
         }
-        text
+        self.push_line(indent, text);
     }
 
     /// Emit any comments left over once every statement has been printed, so no
