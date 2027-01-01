@@ -1930,7 +1930,7 @@ impl HostTask {
                     out.push(value);
                 }
                 match take_next(items, next) {
-                    None => Ok(Step::Done(array(std::mem::take(out)))),
+                    None => Ok(Step::Done(Value::array(std::mem::take(out)))),
                     Some(item) => Ok(Step::Call(Args::One(item))),
                 }
             }
@@ -1955,7 +1955,7 @@ impl HostTask {
                     }
                 }
                 match take_next(items, next) {
-                    None => Ok(Step::Done(array(std::mem::take(out)))),
+                    None => Ok(Step::Done(Value::array(std::mem::take(out)))),
                     Some(item) => {
                         *pending = Some(item.clone());
                         Ok(Step::Call(Args::One(item)))
@@ -1976,7 +1976,7 @@ impl HostTask {
                 if matches!(func, Value::Nil) {
                     let mut sorted = std::mem::take(items);
                     sort_in_place(&mut sorted)?;
-                    return Ok(Step::Done(array(sorted)));
+                    return Ok(Step::Done(Value::array(sorted)));
                 }
                 if let Some(key) = last {
                     keys.push(key);
@@ -1996,7 +1996,7 @@ impl HostTask {
                             .into_iter()
                             .map(|i| std::mem::replace(&mut kept[i], Value::Nil))
                             .collect();
-                        Ok(Step::Done(array(out)))
+                        Ok(Step::Done(Value::array(out)))
                     }
                     Some(item) => {
                         *pending = Some(item.clone());
@@ -2033,51 +2033,35 @@ fn take_next(items: &mut [Value], next: &mut usize) -> Option<Value> {
     Some(std::mem::replace(slot, Value::Nil))
 }
 
-fn array(items: Vec<Value>) -> Value {
-    Value::array(items)
-}
-
-/// Check the two-argument shape `map` and `filter` share: an array to walk and a
-/// function to apply to each of its elements.
+/// The elements of the array that a higher-order builtin walks.
 ///
 /// The array is copied here rather than borrowed for the length of the walk.
 /// That matches `for x in xs`, which copies through `OpCode::IterSnapshot`, so a
 /// callback that pushes to the array being walked does not extend the walk. It
 /// also means the task owns its elements and can move them out one at a time
 /// instead of cloning them.
-/// A value that can be called, or a refusal naming what arrived instead.
-///
-/// **Checked eagerly, which `sort` always did and the other three did not.**
-/// `map`, `filter` and `reduce` only found out at the first call, so
-/// `map([], nil)` answered `[]`: an empty array makes no call, so a program
-/// that passed something uncallable was told nothing at all. One of the four
-/// builtins in section 8.8 checked its arguments and three checked them by
-/// accident.
-fn function_arg(name: &str, value: Value) -> Result<Value, String> {
-    match value {
-        func @ (Value::Closure(_) | Value::Builtin(_) | Value::HostBuiltin(_)) => Ok(func),
-        other => Err(wrong_type(name, "a function", &other)),
-    }
+fn elements_arg(name: &str, value: &Value) -> Result<Vec<Value>, String> {
+    Ok(array_arg(name, "an array", value)?.borrow().clone())
 }
 
-fn array_and_function(name: &str, args: Vec<Value>) -> Result<(Vec<Value>, Value), String> {
-    if args.len() != 2 {
-        return Err(format!("{name} expects 2 arguments but got {}", args.len()));
+/// A value that can be called, or a refusal naming what arrived instead.
+///
+/// The check is here and not at the first call, because an empty array makes no
+/// call: `map([], nil)` would answer `[]`.
+fn function_arg(name: &str, value: &Value) -> Result<Value, String> {
+    match value {
+        Value::Closure(_) | Value::Builtin(_) | Value::HostBuiltin(_) => Ok(value.clone()),
+        other => Err(wrong_type(name, "a function", other)),
     }
-    let mut args = args.into_iter();
-    let items = match args.next().expect("two arguments") {
-        Value::Array(items) => items.borrow().clone(),
-        other => return Err(wrong_type(name, "an array", &other)),
-    };
-    let func = function_arg(name, args.next().expect("two arguments"))?;
-    Ok((items, func))
 }
 
 /// `map(array, f)` returns a new array holding `f(x)` for each element `x`, in
 /// order. The function is applied by the engine, so it may be a user-defined
 /// function, a closure, or another builtin.
 fn map(args: Vec<Value>) -> Result<HostTask, String> {
-    let (items, func) = array_and_function("map", args)?;
+    check_arity("map", &args, 2)?;
+    let items = elements_arg("map", &args[0])?;
+    let func = function_arg("map", &args[1])?;
     Ok(HostTask::Map {
         out: Vec::with_capacity(items.len()),
         func,
@@ -2089,7 +2073,9 @@ fn map(args: Vec<Value>) -> Result<HostTask, String> {
 /// `filter(array, f)` returns a new array of the elements for which `f(x)` is
 /// truthy, keeping their original order.
 fn filter(args: Vec<Value>) -> Result<HostTask, String> {
-    let (items, func) = array_and_function("filter", args)?;
+    check_arity("filter", &args, 2)?;
+    let items = elements_arg("filter", &args[0])?;
+    let func = function_arg("filter", &args[1])?;
     Ok(HostTask::Filter {
         func,
         items,
@@ -2115,19 +2101,12 @@ fn sort(args: Vec<Value>) -> Result<HostTask, String> {
             args.len()
         ));
     }
-    let mut args = args.into_iter();
-    let items = match args.next().expect("at least one argument") {
-        Value::Array(items) => items.borrow().clone(),
-        other => return Err(wrong_type("sort", "an array", &other)),
-    };
-    // Checked here rather than left to fail at the call, which is what `map`
-    // and `filter` do. This one has to know the difference between "no key
-    // function" and "a second argument that is not one", because the first is
-    // spelled as `nil` in the task.
-    let func = match args.next() {
+    let items = elements_arg("sort", &args[0])?;
+    // No key function is `nil` in the task. A `nil` that the program gives is
+    // not a function, and it is refused.
+    let func = match args.get(1) {
         None => Value::Nil,
-        Some(func @ (Value::Closure(_) | Value::Builtin(_) | Value::HostBuiltin(_))) => func,
-        Some(other) => return Err(wrong_type("sort", "a function", &other)),
+        Some(key) => function_arg("sort", key)?,
     };
     Ok(HostTask::Sort {
         keys: Vec::with_capacity(items.len()),
@@ -2143,20 +2122,14 @@ fn sort(args: Vec<Value>) -> Result<HostTask, String> {
 /// accumulator `init`, it computes `f(acc, x)` for each element in order and
 /// returns the final accumulator.
 fn reduce(args: Vec<Value>) -> Result<HostTask, String> {
-    if args.len() != 3 {
-        return Err(format!("reduce expects 3 arguments but got {}", args.len()));
-    }
-    let mut args = args.into_iter();
-    let items = match args.next().expect("three arguments") {
-        Value::Array(items) => items.borrow().clone(),
-        other => return Err(wrong_type("reduce", "an array", &other)),
-    };
-    let func = function_arg("reduce", args.next().expect("three arguments"))?;
+    check_arity("reduce", &args, 3)?;
+    let items = elements_arg("reduce", &args[0])?;
+    let func = function_arg("reduce", &args[1])?;
     Ok(HostTask::Reduce {
         func,
         items,
         next: 0,
-        acc: args.next().expect("three arguments"),
+        acc: args[2].clone(),
     })
 }
 
