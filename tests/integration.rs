@@ -1310,6 +1310,107 @@ fn fmt_reports_a_syntax_error_and_fails() {
     assert!(stderr.contains("miru:"), "stderr was: {stderr}");
 }
 
+/// An empty directory of its own, so a test can see every file left in it.
+#[cfg(unix)]
+fn empty_directory(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("miru-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    std::fs::create_dir_all(&path).expect("the directory is made");
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_leaves_the_source_file_as_it_was() {
+    // A limit on the size of a file stands in for a full disk: both let the
+    // write start and stop it before the end.
+    let directory = empty_directory("failed-write");
+    for (command, source) in [
+        ("fmt", "let   x = 1\n".repeat(8000)),
+        ("migrate", "let match = 1\n".repeat(8000)),
+    ] {
+        let path = directory.join(format!("{command}.miru"));
+        std::fs::write(&path, &source).expect("the source is written");
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg("trap '' XFSZ; ulimit -f 8; exec \"$0\" \"$1\" -w \"$2\"")
+            .arg(env!("CARGO_BIN_EXE_miru"))
+            .arg(command)
+            .arg(&path)
+            .output()
+            .expect("runs");
+        assert!(!output.status.success(), "{command} -w says that it worked");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("cannot write"), "{errors}");
+        let after = std::fs::read_to_string(&path).expect("the source is there");
+        assert!(after == source, "{command} -w changed the source");
+        std::fs::remove_file(&path).expect("the source is removed");
+    }
+    let left = std::fs::read_dir(&directory).expect("it is there").count();
+    assert_eq!(left, 0, "a temporary file was left behind");
+    std::fs::remove_dir(&directory).expect("the directory is removed");
+}
+
+#[cfg(unix)]
+#[test]
+fn fmt_write_keeps_a_symbolic_link_and_the_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = empty_directory("link");
+    let real = directory.join("real.miru");
+    let link = directory.join("link.miru");
+    std::fs::write(&real, "let   x = 1\n").expect("the source is written");
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o751)).expect("is set");
+    std::os::unix::fs::symlink("real.miru", &link).expect("the link is made");
+
+    let output = miru()
+        .args(["fmt", "-w"])
+        .arg(&link)
+        .output()
+        .expect("runs");
+    assert!(output.status.success());
+
+    let kind = std::fs::symlink_metadata(&link).expect("the link is there");
+    assert!(kind.file_type().is_symlink(), "the link became a file");
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "let x = 1\n");
+    let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+    assert_eq!(mode & 0o7777, 0o751, "the permissions changed");
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+    std::fs::remove_dir_all(&directory).expect("the directory is removed");
+}
+
+#[cfg(unix)]
+#[test]
+fn fmt_write_still_refuses_a_file_that_is_read_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = empty_directory("read-only");
+    let path = directory.join("locked.miru");
+    std::fs::write(&path, "let   x = 1\n").expect("the source is written");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).expect("is set");
+    // Root writes a read-only file, so there is nothing to refuse.
+    if std::fs::OpenOptions::new().write(true).open(&path).is_err() {
+        let output = miru()
+            .args(["fmt", "-w"])
+            .arg(&path)
+            .output()
+            .expect("runs");
+        assert!(!output.status.success());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "let   x = 1\n");
+    }
+
+    // The other way round: a file that is writable in a directory that is not.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("is set");
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).expect("is set");
+    let output = miru()
+        .args(["fmt", "-w"])
+        .arg(&path)
+        .output()
+        .expect("runs");
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).expect("is set");
+    assert!(output.status.success());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "let x = 1\n");
+    std::fs::remove_dir_all(&directory).expect("the directory is removed");
+}
+
 #[test]
 fn migrate_reports_without_touching_the_file() {
     let path = std::env::temp_dir().join("miru_integration_migrate_report.miru");
@@ -1857,4 +1958,54 @@ fn running_a_file_gives_a_clock_too() {
     assert!(output.status.success(), "stderr was {:?}", output.stderr);
     assert_eq!(String::from_utf8_lossy(&output.stdout), "int\n");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_part_of_the_install_script_does_not_run() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    // `curl ... | sh` gives the shell a part when the connection breaks. The
+    // shell only reads here (`-n`), so nothing is installed if this fails.
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/install.sh");
+    let script = std::fs::read_to_string(script).expect("the script is in the repository");
+    let accepts = |part: &str| {
+        let mut child = Command::new("sh")
+            .arg("-n")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("runs");
+        // A shell that has seen enough closes the pipe, which is not a failure.
+        let _ = child
+            .stdin
+            .take()
+            .expect("it is a pipe")
+            .write_all(part.as_bytes());
+        child.wait().expect("ends").success()
+    };
+    assert!(accepts(&script), "the whole script is not correct");
+
+    // The comments at the top do nothing, and the steps start with the first
+    // line that is not one of them.
+    let steps = script
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with('#') || line.trim().is_empty())
+        .map(str::len)
+        .sum::<usize>();
+    let cuts = script[steps..]
+        .match_indices('\n')
+        .map(|(at, _)| steps + at)
+        .filter(|at| at + 1 < script.len());
+    let mut tested = 0;
+    for cut in cuts {
+        tested += 1;
+        assert!(
+            !accepts(&script[..cut]),
+            "the script is accepted when it ends after:\n{}",
+            &script[script[..cut].rfind('\n').unwrap_or(0)..cut]
+        );
+    }
+    assert!(tested > 50, "only {tested} places to cut were found");
 }

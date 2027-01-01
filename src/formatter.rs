@@ -26,7 +26,11 @@ pub struct Comment {
     /// True when the comment is alone on its line (a leading comment), false
     /// when it trails code on the same line.
     pub own_line: bool,
-    /// The comment's text, without the leading `//` and surrounding whitespace.
+    /// True when the next thing in the source is `else`. An `else` has no place
+    /// of its own in the AST, so without this a comment above one looks like a
+    /// comment on the first statement inside it.
+    pub before_else: bool,
+    /// The comment's text, without the leading `//`.
     pub text: String,
 }
 
@@ -117,6 +121,10 @@ impl Printer<'_> {
                 let header = self.attach_trailing(stmt.line, header);
                 self.push_line(indent, header);
                 for arm in arms {
+                    match arm.cases.first() {
+                        Some(case) => self.emit_leading(case.line, indent + 1),
+                        None => self.emit_before_else(&arm.body, indent + 1),
+                    }
                     let head = format!("{} {{", fmt_arm_head(&arm.cases, &arm.guard));
                     self.push_line(indent + 1, head);
                     self.print_stmts(&arm.body, indent + 2);
@@ -142,31 +150,45 @@ impl Printer<'_> {
 
     /// Print the `else` arm of an `if`, folding `else { if ... }` into the
     /// canonical `else if ...` chain.
+    ///
+    /// The `else` shares the line of the brace before it, unless there is a
+    /// comment to put between the two.
     fn print_else(&mut self, else_branch: &Option<Vec<Stmt>>, indent: usize) {
-        match else_branch {
-            None => self.push_line(indent, "}".to_string()),
-            Some(branch) => match single_if(branch) {
-                Some(nested) => {
-                    if let StmtKind::If {
-                        condition,
-                        then_branch,
-                        else_branch,
-                    } = &nested.kind
-                    {
-                        let header = format!("}} else if {} {{", fmt_expr(condition));
-                        let header = self.attach_trailing(nested.line, header);
-                        self.push_line(indent, header);
-                        self.print_stmts(then_branch, indent + 1);
-                        self.print_else(else_branch, indent);
-                    }
+        // A loop, because each arm of a chain holds the next one: a call for
+        // each arm would overflow the stack on a long chain.
+        let mut rest = else_branch;
+        while let Some(branch) = rest {
+            let opening = if self.comments_before_else(branch) > 0 {
+                self.push_line(indent, "}".to_string());
+                self.emit_before_else(branch, indent);
+                "else"
+            } else {
+                "} else"
+            };
+            match branch.as_slice() {
+                [Stmt {
+                    kind:
+                        StmtKind::If {
+                            condition,
+                            then_branch,
+                            else_branch,
+                        },
+                    line,
+                }] => {
+                    let header = format!("{opening} if {} {{", fmt_expr(condition));
+                    let header = self.attach_trailing(*line, header);
+                    self.push_line(indent, header);
+                    self.print_stmts(then_branch, indent + 1);
+                    rest = else_branch;
                 }
-                None => {
-                    self.push_line(indent, "} else {".to_string());
+                _ => {
+                    self.push_line(indent, format!("{opening} {{"));
                     self.print_stmts(branch, indent + 1);
-                    self.push_line(indent, "}".to_string());
+                    rest = &None;
                 }
-            },
+            }
         }
+        self.push_line(indent, "}".to_string());
     }
 
     /// Emit the leading (own-line) comments that come before `before_line`.
@@ -176,12 +198,42 @@ impl Printer<'_> {
             if !comment.own_line || comment.line >= before_line {
                 break;
             }
-            let line = comment.line;
-            let text = render_comment(&comment.text);
-            self.idx += 1;
-            self.maybe_blank(line);
-            self.push_line(indent, text);
+            self.emit_next(indent);
         }
+    }
+
+    /// Emit the comments that stand before the `else` whose block is `branch`.
+    fn emit_before_else(&mut self, branch: &[Stmt], indent: usize) {
+        for _ in 0..self.comments_before_else(branch) {
+            self.emit_next(indent);
+        }
+    }
+
+    /// How many of the waiting comments belong above the `else` whose block is
+    /// `branch`.
+    ///
+    /// Up to the last one marked as standing before an `else`, among those that
+    /// come before the first statement of the block. A block that is empty sets
+    /// no such end, so there only an unbroken run of marked ones counts, and a
+    /// comment cannot be taken from an `else` further down.
+    fn comments_before_else(&self, branch: &[Stmt]) -> usize {
+        let end = branch.first().map(|stmt| stmt.line);
+        let waiting = self.comments[self.idx..].iter().take_while(|comment| {
+            comment.own_line && end.map_or(comment.before_else, |line| comment.line < line)
+        });
+        waiting
+            .enumerate()
+            .filter(|(_, comment)| comment.before_else)
+            .last()
+            .map_or(0, |(index, _)| index + 1)
+    }
+
+    /// Emit the next waiting comment on a line of its own.
+    fn emit_next(&mut self, indent: usize) {
+        let comment = &self.comments[self.idx];
+        self.idx += 1;
+        self.maybe_blank(comment.line);
+        self.push_line(indent, render_comment(&comment.text));
     }
 
     /// If a comment trails code on `line`, append it to `text` and consume it.
@@ -200,11 +252,7 @@ impl Printer<'_> {
     /// comment is ever silently dropped.
     fn flush_remaining(&mut self, indent: usize) {
         while self.idx < self.comments.len() {
-            let line = self.comments[self.idx].line;
-            let text = render_comment(&self.comments[self.idx].text);
-            self.idx += 1;
-            self.maybe_blank(line);
-            self.push_line(indent, text);
+            self.emit_next(indent);
         }
     }
 
@@ -243,13 +291,18 @@ fn single_if(branch: &[Stmt]) -> Option<&Stmt> {
     }
 }
 
-/// Normalize a comment to `// text`, or a bare `//` when it has no text.
+/// Put `//` back in front of a comment's text.
+///
+/// What a comment says is the author's, and so is the space inside it: code
+/// that is commented out keeps its indent, and `///` or a ruled line stays what
+/// it was. Only two things are settled here, the space that `//text` is missing
+/// and the white space nobody can see at the end.
 fn render_comment(text: &str) -> String {
-    let content = text.trim();
-    if content.is_empty() {
-        "//".to_string()
-    } else {
+    let content = text.trim_end();
+    if content.starts_with(char::is_alphanumeric) {
         format!("// {content}")
+    } else {
+        format!("//{content}")
     }
 }
 
@@ -266,7 +319,7 @@ fn stmt_inline(stmt: &Stmt) -> String {
             format!("let {} = {}", fmt_pattern(pattern), fmt_expr(value))
         }
         StmtKind::Assign { target, value } => {
-            format!("{} = {}", fmt_expr(target), fmt_expr(value))
+            format!("{} = {}", fmt_statement_start(target), fmt_expr(value))
         }
         StmtKind::CompoundAssign { target, op, value } => {
             // Printed as written rather than expanded to the long form. The
@@ -274,12 +327,12 @@ fn stmt_inline(stmt: &Stmt) -> String {
             // the canonical way to write `x += 1`.
             format!(
                 "{} {}= {}",
-                fmt_expr(target),
+                fmt_statement_start(target),
                 binary_symbol(*op),
                 fmt_expr(value)
             )
         }
-        StmtKind::Expr(expr) => fmt_expr(expr),
+        StmtKind::Expr(expr) => fmt_statement_start(expr),
         StmtKind::Return(None) => "return".to_string(),
         StmtKind::Return(Some(expr)) => format!("return {}", fmt_expr(expr)),
         StmtKind::Break => "break".to_string(),
@@ -441,17 +494,42 @@ fn precedence(expr: &Expr) -> u8 {
 /// Render a subexpression, wrapping it in parentheses when its binding power is
 /// below `min` (so the reprinted form parses back to the same tree).
 fn fmt_operand(expr: &Expr, min: u8) -> String {
-    let text = fmt_expr(expr);
+    fmt_first_operand(expr, min, false)
+}
+
+/// Render the subexpression that an expression begins with, which starts the
+/// statement whenever the expression around it does.
+///
+/// Parentheses added for binding power settle both questions: what is inside
+/// them no longer starts anything.
+fn fmt_first_operand(expr: &Expr, min: u8, starts_statement: bool) -> String {
     if precedence(expr) < min {
-        format!("({text})")
+        format!("({})", fmt_expr(expr))
     } else {
-        text
+        fmt_expr_at(expr, starts_statement)
     }
 }
 
 /// Render an expression on a single line.
 fn fmt_expr(expr: &Expr) -> String {
+    fmt_expr_at(expr, false)
+}
+
+/// Render an expression that begins a statement.
+///
+/// There, `if` and `match` open the statement form, and the parser reads
+/// nothing after its last brace. So `(if c { f } else { g })()` needs its
+/// parentheses, although an `if` binds as tightly as a literal everywhere else.
+/// Without them the call comes back as a statement of its own, which parses.
+fn fmt_statement_start(expr: &Expr) -> String {
+    fmt_expr_at(expr, true)
+}
+
+fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
     match &expr.kind {
+        ExprKind::If { .. } | ExprKind::Match { .. } if starts_statement => {
+            format!("({})", fmt_expr(expr))
+        }
         ExprKind::FString(parts) => {
             let mut out = String::from("f\"");
             for part in parts {
@@ -496,10 +574,14 @@ fn fmt_expr(expr: &Expr) -> String {
             }
         }
         ExprKind::Field { target, name } => {
-            format!("{}.{name}", fmt_operand(target, 12))
+            format!("{}.{name}", fmt_first_operand(target, 12, starts_statement))
         }
         ExprKind::Index { target, index } => {
-            format!("{}[{}]", fmt_operand(target, 12), fmt_expr(index))
+            format!(
+                "{}[{}]",
+                fmt_first_operand(target, 12, starts_statement),
+                fmt_expr(index)
+            )
         }
         // Always on one line. An arm is one expression, so there is nothing to
         // break across lines, and the whole point of the form is that the
@@ -535,7 +617,7 @@ fn fmt_expr(expr: &Expr) -> String {
             let power = precedence(expr);
             format!(
                 "{} {} {}",
-                fmt_operand(left, power),
+                fmt_first_operand(left, power, starts_statement),
                 binary_symbol(*op),
                 fmt_operand(right, power + 1)
             )
@@ -548,13 +630,17 @@ fn fmt_expr(expr: &Expr) -> String {
             };
             format!(
                 "{} {symbol} {}",
-                fmt_operand(left, power),
+                fmt_first_operand(left, power, starts_statement),
                 fmt_operand(right, power + 1)
             )
         }
         ExprKind::Call { callee, arguments } => {
             let args: Vec<String> = arguments.iter().map(fmt_expr).collect();
-            format!("{}({})", fmt_operand(callee, 12), args.join(", "))
+            format!(
+                "{}({})",
+                fmt_first_operand(callee, 12, starts_statement),
+                args.join(", ")
+            )
         }
         ExprKind::Function { params, body } => {
             format!("fn({}) {}", fmt_params(params), block_inline(body))
@@ -599,6 +685,12 @@ fn binary_symbol(op: BinaryOp) -> &'static str {
 /// Render a float literal so it always carries a decimal point and reparses to
 /// the same value, matching how the runtime prints floats.
 fn fmt_float(f: f64) -> String {
+    // A literal past the range of a float lexes to infinity, which has no
+    // spelling of its own. The shortest power of ten past the range does the
+    // same, and `inf.0` would be a field of a variable nobody has.
+    if f.is_infinite() {
+        return format!("1{}.0", "0".repeat(f64::MAX_10_EXP as usize + 1));
+    }
     let text = f.to_string();
     if text.contains(['.', 'e', 'E']) {
         text
@@ -622,6 +714,28 @@ mod tests {
 
     fn program(source: &str) -> Vec<Stmt> {
         crate::parse_program(source).expect("source should parse")
+    }
+
+    #[test]
+    fn a_very_long_else_if_chain_is_printed_without_running_out_of_stack() {
+        const ARMS: usize = 200_000;
+        let mut chain = program("if a { b }");
+        for _ in 1..ARMS {
+            let StmtKind::If { condition, .. } = &chain[0].kind else {
+                unreachable!("each step builds an `if`");
+            };
+            let kind = StmtKind::If {
+                condition: condition.clone(),
+                then_branch: Vec::new(),
+                else_branch: Some(chain),
+            };
+            chain = vec![Stmt::new(kind, 1)];
+        }
+        let out = format_program(&chain, &Trivia::default());
+        // Not released, so that this asks the formatter only.
+        std::mem::forget(chain);
+        assert_eq!(out.matches("} else if a {").count(), ARMS - 1);
+        assert!(out.ends_with("} else if a {\n  b\n}\n"));
     }
 
     /// Format comment-free source through a full parse.
@@ -721,6 +835,14 @@ mod tests {
             fmt("import  \"./a.miru\"  as   a"),
             "import \"./a.miru\" as a\n"
         );
+    }
+
+    #[test]
+    fn a_float_past_the_range_survives_a_reprint() {
+        let source = format!("{}.0", "9".repeat(400));
+        let formatted = fmt(&source);
+        assert_eq!(program(&formatted), program(&source));
+        assert_eq!(fmt(&formatted), formatted);
     }
 
     #[test]
@@ -898,6 +1020,7 @@ mod tests {
             comments: vec![Comment {
                 line: 2,
                 own_line: true,
+                before_else: false,
                 text: " a note".to_string(),
             }],
             blank_before: HashSet::new(),
@@ -909,12 +1032,57 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_above_an_arm_stays_above_it() {
+        for source in [
+            "match 1 {\n  // one\n  1 {\n    print(1)\n  }\n\n  // other\n  // still other\n  else {\n    // first\n    print(2)\n  }\n}\n",
+            // An arm that holds nothing does not pass its comment on.
+            "match 1 {\n  // one\n  1 {\n  }\n  // other\n  else {\n  }\n}\n// after\nprint(3)\n",
+            // Nor does an empty `else` take one from the next `else`.
+            "match 1 {\n  else {\n  }\n}\n// next\nif a {\n  b\n}\n// c\nelse {\n  d\n}\n",
+            "if a {\n  print(1)\n}\n// why\nelse if b {\n  print(2)\n}\n\n// and why\nelse {\n  // first\n  print(3)\n}\n",
+        ] {
+            assert_eq!(crate::format_source(source).as_deref(), Ok(source));
+        }
+        // Without a comment the `else` joins the brace, as it always did.
+        assert_eq!(
+            crate::format_source("if a {\n  b\n}\nelse {\n  // c\n  d\n}\n").as_deref(),
+            Ok("if a {\n  b\n} else {\n  // c\n  d\n}\n")
+        );
+    }
+
+    #[test]
+    fn the_text_of_a_comment_is_kept() {
+        for (written, printed) in [
+            ("/// doc", "/// doc"),
+            ("//! in", "//! in"),
+            ("//---- x", "//---- x"),
+            ("//     let x = 1", "//     let x = 1"),
+            ("//\ta\tb", "//\ta\tb"),
+            ("// done  ", "// done"),
+            ("//missing", "// missing"),
+            ("//   ", "//"),
+            ("//", "//"),
+        ] {
+            for source in [
+                format!("{written}\nlet y = 2\n"),
+                format!("let y = 2  {written}\n"),
+            ] {
+                assert_eq!(
+                    crate::format_source(&source),
+                    Ok(source.replace(written, printed))
+                );
+            }
+        }
+    }
+
+    #[test]
     fn reattaches_a_trailing_comment() {
         let stmts = program("let x = 1\nlet y = 2");
         let trivia = Trivia {
             comments: vec![Comment {
                 line: 1,
                 own_line: false,
+                before_else: false,
                 text: " trailing".to_string(),
             }],
             blank_before: HashSet::new(),
@@ -958,6 +1126,7 @@ mod tests {
             comments: vec![Comment {
                 line: 2,
                 own_line: true,
+                before_else: false,
                 text: " inside".to_string(),
             }],
             blank_before: HashSet::new(),

@@ -35,6 +35,13 @@ pub struct Spans {
     pub comments: Vec<(usize, usize)>,
 }
 
+/// What some editors put at the start of a file to say that it is UTF-8.
+///
+/// It is not part of the program, so it is skipped there and nowhere else, and
+/// a column counts from the character after it. A span still counts it, because
+/// a span is an offset into the text that was given.
+pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
+
 pub struct Lexer {
     chars: Vec<char>,
     pos: usize,
@@ -48,6 +55,9 @@ pub struct Lexer {
     /// formatter instead of discarding them.
     collect_trivia: bool,
     comments: Vec<Comment>,
+    /// How many of `comments` stand before the last token that is not a
+    /// newline, so the ones after it can be told apart.
+    comments_before_token: usize,
     blank_before: HashSet<usize>,
     /// When set, the lexer records where every token and comment sits, which a
     /// syntax highlighter needs and nothing else does.
@@ -66,15 +76,17 @@ pub struct Lexer {
 
 impl Lexer {
     pub fn new(source: &str) -> Lexer {
+        let start = usize::from(source.starts_with(BYTE_ORDER_MARK));
         Lexer {
             chars: source.chars().collect(),
-            pos: 0,
+            pos: start,
             line: 1,
-            line_start: 0,
+            line_start: start,
             group_depth: 0,
             group_stack: Vec::new(),
             collect_trivia: false,
             comments: Vec::new(),
+            comments_before_token: 0,
             blank_before: HashSet::new(),
             collect_spans: false,
             spans: Spans::default(),
@@ -156,6 +168,12 @@ impl Lexer {
 
             if !matches!(token.kind, TokenKind::Newline | TokenKind::Eof) {
                 self.note_content_line(token.line);
+                if token.kind == TokenKind::Else {
+                    for comment in &mut self.comments[self.comments_before_token..] {
+                        comment.before_else = comment.own_line;
+                    }
+                }
+                self.comments_before_token = self.comments.len();
             }
 
             if self.collect_spans {
@@ -245,6 +263,7 @@ impl Lexer {
                     self.comments.push(Comment {
                         line: comment_line,
                         own_line,
+                        before_else: false,
                         text,
                     });
                 }
