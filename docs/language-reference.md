@@ -2404,7 +2404,7 @@ fn half(n) { return n / 0 }
 fn apply(x) { return half(x) }
 
 let r = try apply(4)
-print(r.trace)   // ["in half, called from line 2", "in apply, called from line 3"]
+print(r.trace)   // ["in half, called from line 2", "in apply, called from line 4"]
 ```
 
 A name that is not one of the five is an error rather than `nil`, the same
