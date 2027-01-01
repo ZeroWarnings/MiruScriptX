@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use crate::ast::{BinaryOp, UnaryOp};
 use crate::value::Value;
+use crate::MiruError;
 
 /// A pair of numbers promoted to a common representation for arithmetic.
 enum Num {
@@ -25,9 +26,14 @@ enum Num {
 /// value, reachable through its fields, so nothing is lost by pointing here.
 pub fn unhandled(value: &Value) -> Option<String> {
     match value {
-        Value::Error(error) => Some(format!("unhandled error: {}", error.message)),
+        Value::Error(error) => Some(unhandled_message(error)),
         _ => None,
     }
+}
+
+/// What a use of a caught error says.
+pub fn unhandled_message(error: &MiruError) -> String {
+    format!("unhandled error: {}", error.message)
 }
 
 /// Apply a unary operator to a value.
@@ -333,7 +339,7 @@ pub fn string_index(index: &Value, s: &str) -> Result<String, String> {
 pub fn map_key_ref(index: &Value) -> Result<&str, String> {
     match index {
         Value::Str(s) => Ok(s.as_str()),
-        Value::Error(error) => Err(format!("unhandled error: {}", error.message)),
+        Value::Error(error) => Err(unhandled_message(error)),
         other => Err(format!(
             "map key must be a string, not a {}",
             other.type_name()

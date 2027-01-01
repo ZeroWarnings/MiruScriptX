@@ -890,7 +890,7 @@ impl Value {
     pub fn condition(&self) -> Result<bool, String> {
         match self {
             Value::Bool(false) | Value::Nil => Ok(false),
-            Value::Error(error) => Err(format!("unhandled error: {}", error.message)),
+            Value::Error(error) => Err(crate::ops::unhandled_message(error)),
             _ => Ok(true),
         }
     }

@@ -915,7 +915,7 @@ impl Vm {
                             // it does everywhere else it is used, rather than
                             // reporting its type.
                             Value::Error(error) => {
-                                let message = format!("unhandled error: {}", error.message);
+                                let message = crate::ops::unhandled_message(error);
                                 return Err(runtime_error(chunk, op_ip, message));
                             }
                             other => {
@@ -1001,7 +1001,7 @@ impl Vm {
                                 return Err(runtime_error(
                                     chunk,
                                     op_ip,
-                                    format!("unhandled error: {}", error.message),
+                                    crate::ops::unhandled_message(&error),
                                 ))
                             }
                             other => {
@@ -1247,7 +1247,7 @@ impl Vm {
             Value::Error(error) => Err(runtime_error(
                 chunk,
                 op_ip,
-                format!("unhandled error: {}", error.message),
+                crate::ops::unhandled_message(&error),
             )),
             other => Err(runtime_error(
                 chunk,
@@ -1853,7 +1853,7 @@ fn field_set(
         Value::Error(error) => Err(runtime_error(
             chunk,
             target_ip,
-            format!("unhandled error: {}", error.message),
+            crate::ops::unhandled_message(&error),
         )),
         other => Err(runtime_error(
             chunk,
@@ -1904,7 +1904,7 @@ fn index_get(
         Value::Error(error) => Err(runtime_error(
             chunk,
             target_ip,
-            format!("unhandled error: {}", error.message),
+            crate::ops::unhandled_message(&error),
         )),
         other => Err(runtime_error(
             chunk,
@@ -1941,7 +1941,7 @@ fn index_set(
         Value::Error(error) => Err(runtime_error(
             chunk,
             target_ip,
-            format!("unhandled error: {}", error.message),
+            crate::ops::unhandled_message(&error),
         )),
         other => Err(runtime_error(
             chunk,
