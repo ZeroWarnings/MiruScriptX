@@ -97,12 +97,7 @@ pub fn migrate(source: &str) -> Result<Migration, MiruError> {
 /// rules refuse, and a note has to point at a line in the file the author has.
 fn parse_1x(source: &str) -> Result<Vec<Stmt>, MiruError> {
     let (tokens, _) = Lexer::tokenize_1x_with_spans(source)?;
-    crate::parser::Parser::parse(tokens).map_err(|errors| {
-        errors
-            .into_iter()
-            .next()
-            .expect("a failed parse has at least one error")
-    })
+    crate::parser::Parser::parse(tokens).map_err(crate::first_error)
 }
 
 /// Where one identifier is written, in characters from the start of the file.

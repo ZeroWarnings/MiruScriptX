@@ -62,12 +62,15 @@ pub fn parse_program_all(source: &str) -> Result<Vec<ast::Stmt>, Vec<MiruError>>
 /// wraps, which is the argument [`run_source`] makes for delegating to
 /// [`run_source_from`].
 pub fn parse_program(source: &str) -> Result<Vec<ast::Stmt>, MiruError> {
-    parse_program_all(source).map_err(|errors| {
-        errors
-            .into_iter()
-            .next()
-            .expect("a failed parse has at least one error")
-    })
+    parse_program_all(source).map_err(first_error)
+}
+
+/// The first error of a failure, for a caller that reports one.
+pub(crate) fn first_error(errors: Vec<MiruError>) -> MiruError {
+    errors
+        .into_iter()
+        .next()
+        .expect("a failure has at least one error")
 }
 
 /// Run a program and return the value of its final expression (what the REPL
@@ -99,12 +102,7 @@ pub fn format_source(source: &str) -> Result<String, MiruError> {
     let (tokens, trivia) = lexer::Lexer::tokenize_with_trivia(source)?;
     // The first error only. A file that does not parse cannot be formatted at
     // all, so listing every fault would be a longer way of saying the same no.
-    let program = parser::Parser::parse(tokens).map_err(|errors| {
-        errors
-            .into_iter()
-            .next()
-            .expect("a failed parse has at least one error")
-    })?;
+    let program = parser::Parser::parse(tokens).map_err(first_error)?;
     Ok(formatter::format_program(&program, &trivia))
 }
 
@@ -319,12 +317,7 @@ pub fn run_capture_all(source: &str) -> Result<Capture, MiruError> {
 pub fn run_capture_all_with_input(source: &str, input: &[&str]) -> Result<Capture, MiruError> {
     // The first error only, because every caller of this spelling asserts one
     // message. The collecting one below is what the playground uses.
-    run_capture_all_with(source, input, Host::none()).map_err(|errors| {
-        errors
-            .into_iter()
-            .next()
-            .expect("a failed run has at least one error")
-    })
+    run_capture_all_with(source, input, Host::none()).map_err(first_error)
 }
 
 /// Like [`run_capture_all_with_input`], and with a host behind it.
