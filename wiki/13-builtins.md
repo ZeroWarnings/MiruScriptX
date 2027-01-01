@@ -132,6 +132,8 @@ print(range(4))      // [0, 1, 2, 3]
 print(range(2, 6))   // [2, 3, 4, 5]
 ```
 
+One call makes at most 50 million values. To count further, use a `while` loop.
+
 ## keys(map)
 
 Returns an array of the map's keys, in sorted order.
