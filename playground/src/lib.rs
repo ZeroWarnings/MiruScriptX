@@ -451,25 +451,13 @@ impl Highlight {
     }
 }
 
-/// Whether a name is one of the language's builtins.
-///
-/// Answered by populating a real global table with the real registration
-/// function and asking it, so the set can never drift from the one a program
-/// actually sees. Building the table costs a few dozen map inserts, which is
-/// nothing against repainting an editor.
-fn is_builtin(name: &str) -> bool {
-    let mut globals = Globals::new();
-    miruscriptx::builtins::register(&mut globals);
-    globals.contains(name)
-}
-
 /// Classify a token for colouring.
 ///
 /// This lives here rather than in the language crate because which things share
 /// a colour is a presentation question, not a property of the grammar. What the
 /// language owns is the token kinds; the playground decides that `fn` and `if`
 /// look alike and that `+` and `,` do not.
-fn class_of(kind: &TokenKind) -> Option<&'static str> {
+fn class_of(kind: &TokenKind, builtins: &Globals) -> Option<&'static str> {
     let class = match kind {
         TokenKind::Int(_) | TokenKind::Float(_) => "number",
         TokenKind::Str(_) => "string",
@@ -492,7 +480,7 @@ fn class_of(kind: &TokenKind) -> Option<&'static str> {
         // that it is no longer a name they can use.
         | TokenKind::Reserved(_) => "keyword",
         TokenKind::True | TokenKind::False | TokenKind::Nil => "literal",
-        TokenKind::Ident(name) if is_builtin(name) => "builtin",
+        TokenKind::Ident(name) if builtins.contains(name) => "builtin",
         // Identifiers, operators, delimiters, newlines, and end of input are
         // left as ordinary text. Colouring punctuation makes code busier to
         // read rather than clearer.
@@ -512,6 +500,11 @@ pub fn highlight(source: &str) -> Vec<Highlight> {
         return Vec::new();
     };
 
+    // The real table from the real registration function, so the names coloured
+    // here are the names that a program sees.
+    let mut builtins = Globals::new();
+    miruscriptx::builtins::register(&mut builtins);
+
     // A name after a dot is a field, not a variable, so it must not be coloured
     // as a builtin however it is spelled. `c.len` names a field of `c`; `len(c)`
     // calls the builtin. `class_of` sees one token at a time and cannot tell
@@ -528,7 +521,7 @@ pub fn highlight(source: &str) -> Vec<Highlight> {
             if is_field {
                 return None;
             }
-            class_of(&token.kind).map(|class| Highlight {
+            class_of(&token.kind, &builtins).map(|class| Highlight {
                 start: *start,
                 len: *len,
                 class: class.to_string(),
