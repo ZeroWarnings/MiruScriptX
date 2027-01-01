@@ -977,16 +977,8 @@ impl Value {
         // again, and most comparisons have only that one.
         let inner = depth < Value::MAX_DEPTH;
         let pair = match (self, other) {
-            (Value::Array(a), Value::Array(b))
-                if inner && (Rc::strong_count(a) > 1 || Rc::strong_count(b) > 1) =>
-            {
-                Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
-            }
-            (Value::Map(a), Value::Map(b))
-                if inner && (Rc::strong_count(a) > 1 || Rc::strong_count(b) > 1) =>
-            {
-                Some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
-            }
+            (Value::Array(a), Value::Array(b)) if inner => shared_pair(a, b),
+            (Value::Map(a), Value::Map(b)) if inner => shared_pair(a, b),
             _ => None,
         };
         if let (Some(pair), Some(known)) = (pair, known.as_ref()) {
@@ -1040,6 +1032,12 @@ impl Value {
             _ => Ok(false),
         }
     }
+}
+
+/// The addresses of two containers, if something else holds either of them.
+fn shared_pair<T>(a: &Rc<T>, b: &Rc<T>) -> Option<(usize, usize)> {
+    (Rc::strong_count(a) > 1 || Rc::strong_count(b) > 1)
+        .then_some((Rc::as_ptr(a) as usize, Rc::as_ptr(b) as usize))
 }
 
 /// Add a pair of containers that were found equal. See [`Value::equals`].
