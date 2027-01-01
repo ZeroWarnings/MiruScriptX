@@ -410,13 +410,9 @@ fn notes_for(program: &[Stmt]) -> Vec<Note> {
     // A file that defines its own `slice` is not calling the builtin, so it is
     // not affected and should not be told that it is.
     let mut bound: HashSet<String> = HashSet::new();
-    for stmt in program {
-        bound_in_stmt(stmt, &mut bound);
-    }
+    bound_in_block(program, &mut bound);
     let mut notes = Vec::new();
-    for stmt in program {
-        notes_in_stmt(stmt, &bound, &mut notes);
-    }
+    notes_in_block(program, &bound, &mut notes);
     notes.sort_by_key(|note| note.line);
     notes
 }
@@ -452,7 +448,13 @@ fn arms_of(stmt: &Stmt) -> Vec<(Option<&Expr>, &[Stmt])> {
     arms
 }
 
-/// Every name this statement introduces, at any depth.
+/// Every name that these statements introduce, at any depth.
+fn bound_in_block(block: &[Stmt], into: &mut HashSet<String>) {
+    for stmt in block {
+        bound_in_stmt(stmt, into);
+    }
+}
+
 fn bound_in_stmt(stmt: &Stmt, into: &mut HashSet<String>) {
     match &stmt.kind {
         StmtKind::Let { pattern, .. } => bound_in_pattern(pattern, into),
@@ -463,38 +465,28 @@ fn bound_in_stmt(stmt: &Stmt, into: &mut HashSet<String>) {
             if let Some(value) = value {
                 bound_in_pattern(value, into);
             }
-            for stmt in body {
-                bound_in_stmt(stmt, into);
-            }
+            bound_in_block(body, into);
         }
         StmtKind::Function { name, params, body } => {
             into.insert(name.clone());
             into.extend(params.names().map(str::to_string));
-            for stmt in body {
-                bound_in_stmt(stmt, into);
-            }
+            bound_in_block(body, into);
         }
         StmtKind::Import { alias, .. } => {
             into.insert(alias.clone());
         }
         StmtKind::Match { arms, .. } => {
             for arm in arms {
-                for stmt in &arm.body {
-                    bound_in_stmt(stmt, into);
-                }
+                bound_in_block(&arm.body, into);
             }
         }
         StmtKind::If { .. } => {
             for (_, body) in arms_of(stmt) {
-                for stmt in body {
-                    bound_in_stmt(stmt, into);
-                }
+                bound_in_block(body, into);
             }
         }
         StmtKind::While { body, .. } => {
-            for stmt in body {
-                bound_in_stmt(stmt, into);
-            }
+            bound_in_block(body, into);
         }
         _ => {}
     }
@@ -503,6 +495,12 @@ fn bound_in_stmt(stmt: &Stmt, into: &mut HashSet<String>) {
 fn bound_in_pattern(pattern: &Pattern, into: &mut HashSet<String>) {
     for name in pattern.names() {
         into.insert(name.to_string());
+    }
+}
+
+fn notes_in_block(block: &[Stmt], bound: &HashSet<String>, notes: &mut Vec<Note>) {
+    for stmt in block {
+        notes_in_stmt(stmt, bound, notes);
     }
 }
 
@@ -523,43 +521,40 @@ fn notes_in_stmt(stmt: &Stmt, bound: &HashSet<String>, notes: &mut Vec<Note>) {
                 if let Some(condition) = condition {
                     notes_in_expr(condition, bound, notes);
                 }
-                for stmt in body {
-                    notes_in_stmt(stmt, bound, notes);
-                }
+                notes_in_block(body, bound, notes);
             }
         }
         StmtKind::While { condition, body } => {
             notes_in_expr(condition, bound, notes);
-            for stmt in body {
-                notes_in_stmt(stmt, bound, notes);
-            }
+            notes_in_block(body, bound, notes);
         }
         StmtKind::For { iterable, body, .. } => {
             notes_in_expr(iterable, bound, notes);
-            for stmt in body {
-                notes_in_stmt(stmt, bound, notes);
-            }
+            notes_in_block(body, bound, notes);
         }
         StmtKind::Function { body, .. } => {
-            for stmt in body {
-                notes_in_stmt(stmt, bound, notes);
-            }
+            notes_in_block(body, bound, notes);
         }
         StmtKind::Match { subject, arms, .. } => {
             notes_in_expr(subject, bound, notes);
             for arm in arms {
-                for case in &arm.cases {
-                    notes_in_expr(case, bound, notes);
-                }
-                if let Some(guard) = &arm.guard {
-                    notes_in_expr(guard, bound, notes);
-                }
-                for stmt in &arm.body {
-                    notes_in_stmt(stmt, bound, notes);
-                }
+                notes_in_arm_head(&arm.cases, &arm.guard, bound, notes);
+                notes_in_block(&arm.body, bound, notes);
             }
         }
         StmtKind::Import { .. } | StmtKind::Break | StmtKind::Continue => {}
+    }
+}
+
+/// Look at what decides whether an arm of a `match` runs.
+fn notes_in_arm_head(
+    cases: &[Expr],
+    guard: &Option<Expr>,
+    bound: &HashSet<String>,
+    notes: &mut Vec<Note>,
+) {
+    for expr in cases.iter().chain(guard) {
+        notes_in_expr(expr, bound, notes);
     }
 }
 
@@ -629,19 +624,12 @@ fn notes_in_first(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
             notes_in_expr(else_value, bound, notes);
         }
         ExprKind::Function { body, .. } => {
-            for stmt in body {
-                notes_in_stmt(stmt, bound, notes);
-            }
+            notes_in_block(body, bound, notes);
         }
         ExprKind::Match { subject, arms } => {
             notes_in_expr(subject, bound, notes);
             for arm in arms {
-                for case in &arm.cases {
-                    notes_in_expr(case, bound, notes);
-                }
-                if let Some(guard) = &arm.guard {
-                    notes_in_expr(guard, bound, notes);
-                }
+                notes_in_arm_head(&arm.cases, &arm.guard, bound, notes);
                 notes_in_expr(&arm.body, bound, notes);
             }
         }
