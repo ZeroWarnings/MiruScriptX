@@ -89,7 +89,7 @@ jobs:
         # A missing file here publishes a blank page that loads without error,
         # which is worse than failing.
         run: |
-          for file in index.html style.css main.js favicon.svg \
+          for file in index.html style.css main.js worker.js favicon.svg \
                       pkg/miruscriptx_playground.js \
                       pkg/miruscriptx_playground_bg.wasm; do
             test -s "playground/web/$file" || { echo "missing $file" >&2; exit 1; }

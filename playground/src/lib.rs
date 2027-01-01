@@ -154,15 +154,16 @@ impl miruscriptx::value::Clock for BrowserClock {
     /// Refused, and this is the one capability split that needs saying out loud:
     /// **the page can tell the time and cannot spend it.**
     ///
-    /// A browser paints between turns of the event loop. Blocking here would
-    /// hold the loop, so a program that paced itself at thirty frames a second
-    /// would not animate at thirty frames a second, it would freeze the tab for
-    /// the whole run and then show the last frame. Busy-waiting on `Date.now`
-    /// would do the same thing while also burning the processor.
+    /// The program runs in a worker, which could block and would not freeze the
+    /// page. It still could not show anything: the page gets the output when the
+    /// program ends, so a program that paced itself at thirty frames a second
+    /// would show nothing for the whole run and then its last frame.
+    /// Busy-waiting on `Date.now` would do the same thing while also burning the
+    /// processor.
     ///
     /// Refusing says that plainly, and `try` catches it. Running a paced loop
-    /// in a browser needs a virtual machine that yields to the event loop,
-    /// which is a different design and not something this can fake.
+    /// in a browser needs a page that shows each frame as it comes, which is a
+    /// different design and not something this can fake.
     fn sleep_millis(&mut self, _millis: u64) -> Result<(), String> {
         Err("this program is running in a page, which cannot pause".to_string())
     }
@@ -266,10 +267,9 @@ pub fn keywords() -> Vec<String> {
 /// call `sleep`, and the three with input also call `key_ready` and `clear`. A
 /// page refuses all three, for reasons that are not oversights:
 ///
-/// - `sleep` blocks, and a browser paints between turns of its event loop, so a
-///   paced loop would freeze the tab rather than animate it. Running one here
-///   needs a virtual machine that yields to that loop, which is a redesign and
-///   not a builtin.
+/// - `sleep` refuses, because the page shows the output when the program ends.
+///   A paced loop would show its last frame and no other. Running one here
+///   needs a page that shows each frame, which is a redesign and not a builtin.
 /// - `key_ready` and `read_key` need a keyboard buffer, which a page has not.
 /// - `clear` needs a terminal, which a page is not.
 ///

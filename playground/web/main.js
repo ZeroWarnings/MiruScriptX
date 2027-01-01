@@ -1,11 +1,12 @@
-// The playground's only script. It wires the page to the WebAssembly module and
-// does nothing else: every question about the language is answered by calling
-// into Rust, so nothing here can disagree with what `miru` does on a terminal.
+// The script of the page. It wires the page to the WebAssembly module and does
+// nothing else: every question about the language is answered by calling into
+// Rust, so nothing here can disagree with what `miru` does on a terminal.
+//
+// The module is loaded two times. The one here colours the text and describes
+// the examples. The one in `worker.js` does everything with a program that can
+// take long, so the page stays alive while it works.
 
 import init, {
-  run,
-  format,
-  disassemble,
   highlight,
   version,
   keywords,
@@ -23,6 +24,7 @@ const reference = document.getElementById("reference");
 const cards = document.getElementById("examples");
 const filename = document.getElementById("filename");
 const runButton = document.getElementById("run");
+const stopButton = document.getElementById("stop");
 const formatButton = document.getElementById("format");
 const shareButton = document.getElementById("share");
 const themeButton = document.getElementById("theme");
@@ -150,34 +152,122 @@ function show(outcome) {
   statusExit.textContent = outcome.ok ? `exit ${code}` : "failed";
 }
 
-/**
- * Run or disassemble the current program, depending on the visible tab.
- *
- * Timed with `performance.now`, which is the page's own clock rather than the
- * language's: this is how long the call took here, not something a program can
- * observe about itself. Disassembling is timed the same way, because it is
- * still work the page did and the reader asked for.
- */
-function evaluate() {
-  const program = source.value;
-  const started = performance.now();
-  const outcome = view === "bytecode" ? disassemble(program) : run(program);
-  const elapsed = performance.now() - started;
+// --- The worker -------------------------------------------------------------
 
-  show(outcome);
-  output.classList.toggle("bytecode", view === "bytecode");
-  statusMs.textContent = `${elapsed.toFixed(elapsed < 10 ? 1 : 0)} ms`;
+/** How long a job can take before the page says that it is running. */
+const PATIENCE_MS = 200;
+
+let worker;
+// The job that the worker does now, or null. Only one, because a new job makes
+// the answer to the one before it worthless.
+let job = null;
+let jobs = 0;
+
+function startWorker() {
+  worker = new Worker(new URL("worker.js", import.meta.url), {
+    type: "module",
+  });
+  worker.onmessage = ({ data }) => {
+    if (job?.id !== data.id) {
+      return;
+    }
+    const { done } = job;
+    endJob();
+    if (data.missing !== undefined) {
+      failToStart(data.missing);
+    } else {
+      done(data.outcome);
+    }
+  };
+  // The script of the worker, or the module it imports, did not load.
+  worker.onerror = (event) => {
+    endJob();
+    failToStart(event.message || "The worker did not load.");
+  };
+}
+
+function endJob() {
+  clearTimeout(job?.timer);
+  job = null;
+  stopButton.disabled = true;
+}
+
+/** End the job that runs, if there is one. Gives whether there was one. */
+function cancelJob() {
+  if (!job) {
+    return false;
+  }
+  endJob();
+  // A program cannot be asked to stop, so its worker ends with it.
+  worker.terminate();
+  startWorker();
+  return true;
+}
+
+/** Give the worker a job, and call `done` with the outcome. */
+function ask(action, program, done) {
+  cancelJob();
+  jobs += 1;
+  job = { id: jobs, done };
+  job.timer = setTimeout(() => {
+    say("Running...", "running");
+    stopButton.disabled = false;
+  }, PATIENCE_MS);
+  worker.postMessage({ id: job.id, action, program });
+}
+
+function stop() {
+  if (cancelJob()) {
+    say(
+      "You stopped the program.\n\n" +
+        "The page shows what a program prints when the program ends, so there " +
+        "is nothing to show.",
+      "stopped",
+    );
+    // The button that had the focus is disabled now.
+    runButton.focus();
+  }
+}
+
+/** Put a sentence of the page, and not of a program, into the output. */
+function say(text, status) {
+  output.textContent = text;
+  output.classList.remove("failed", "bytecode");
+  statusExit.textContent = status;
+  statusMs.textContent = "";
+}
+
+function failToStart(reason) {
+  say(`The playground failed to start.\n\n${reason}`, "failed");
+  output.classList.add("failed");
 }
 
 /**
- * Show one of the three tabs.
+ * Run or disassemble the current program, depending on the visible tab.
  *
- * Reference is not a result, so it neither runs the program nor disturbs what
- * the last run said. Output and bytecode are two views of the same program and
- * re-evaluate, which is what makes switching to bytecode show the bytecode of
- * what is in the editor right now.
+ * Disassembling is timed as a run is, because it is still work the page did and
+ * the reader asked for.
  */
-function selectTab(next) {
+function evaluate() {
+  const bytecode = view === "bytecode";
+  ask(bytecode ? "disassemble" : "run", source.value, (outcome) => {
+    show(outcome);
+    output.classList.toggle("bytecode", bytecode);
+    const { elapsed } = outcome;
+    statusMs.textContent = `${elapsed.toFixed(elapsed < 10 ? 1 : 0)} ms`;
+  });
+}
+
+/** Evaluate, and leave the reference first if it is what is on show. */
+function evaluateInView() {
+  if (view === "reference") {
+    showTab("output");
+  }
+  evaluate();
+}
+
+/** Put one of the three tabs on show. */
+function showTab(next) {
   view = next;
   const tabs = {
     output: outputTab,
@@ -193,9 +283,42 @@ function selectTab(next) {
   const onReference = next === "reference";
   reference.hidden = !onReference;
   output.hidden = onReference;
-  if (!onReference) {
+}
+
+/**
+ * Answer a click on a tab.
+ *
+ * Reference is not a result, so it neither runs the program nor disturbs what
+ * the last run said. Output and bytecode are two views of the same program and
+ * re-evaluate, which is what makes switching to bytecode show the bytecode of
+ * what is in the editor right now.
+ */
+function selectTab(next) {
+  showTab(next);
+  if (next !== "reference") {
     evaluate();
   }
+}
+
+/** Write the program in the canonical style, and show what it does. */
+function reformat() {
+  const program = source.value;
+  ask("format", program, (formatted) => {
+    if (!formatted.ok) {
+      // A program that does not parse cannot be formatted. Show why rather
+      // than silently doing nothing.
+      showTab("output");
+      output.classList.remove("bytecode");
+      show(formatted);
+      return;
+    }
+    // Somebody who typed in the meantime keeps what they typed.
+    if (source.value === program) {
+      source.value = formatted.text;
+      paint();
+    }
+    evaluateInView();
+  });
 }
 
 function loadExample(name) {
@@ -208,11 +331,7 @@ function loadExample(name) {
   // fragment stops the old program coming back on the next reload.
   clearFragment();
   paint();
-  if (view === "reference") {
-    selectTab("output");
-  } else {
-    evaluate();
-  }
+  evaluateInView();
 }
 
 /**
@@ -371,12 +490,13 @@ function clearFragment() {
   }
 }
 
-/** Say something in the output pane, and make sure it is the pane on show. */
+/** Say what went wrong, and make sure the output is the pane on show. */
 function complain(text) {
-  selectTab("output");
-  output.textContent = text;
+  // A program that still runs would write over this when it ends.
+  cancelJob();
+  showTab("output");
+  say(text, "failed");
   output.classList.add("failed");
-  output.classList.remove("bytecode");
 }
 
 async function share() {
@@ -460,6 +580,7 @@ function buildReference() {
 
 async function main() {
   await init();
+  startWorker();
 
   const release = version();
   statusVersion.textContent = `miru ${release}`;
@@ -480,13 +601,8 @@ async function main() {
 
   source.addEventListener("input", paint);
   source.addEventListener("scroll", syncScroll);
-  runButton.addEventListener("click", () => {
-    if (view === "reference") {
-      selectTab("output");
-    } else {
-      evaluate();
-    }
-  });
+  runButton.addEventListener("click", evaluateInView);
+  stopButton.addEventListener("click", stop);
   shareButton.addEventListener("click", share);
   themeButton.addEventListener("click", toggleTheme);
   outputTab.addEventListener("click", () => selectTab("output"));
@@ -494,34 +610,14 @@ async function main() {
   referenceTab.addEventListener("click", () => selectTab("reference"));
   describeTheme();
 
-  formatButton.addEventListener("click", () => {
-    const formatted = format(source.value);
-    if (formatted.ok) {
-      source.value = formatted.text;
-      paint();
-      if (view === "reference") {
-        selectTab("output");
-      } else {
-        evaluate();
-      }
-    } else {
-      // A program that does not parse cannot be formatted. Show why rather
-      // than silently doing nothing.
-      selectTab("output");
-      show(formatted);
-    }
-  });
+  formatButton.addEventListener("click", reformat);
 
   // Ctrl-Enter and Cmd-Enter run, which is what every editor-shaped box on the
   // web has trained people to expect.
   source.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
-      if (view === "reference") {
-        selectTab("output");
-      } else {
-        evaluate();
-      }
+      evaluateInView();
     }
   });
 
@@ -532,7 +628,4 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  output.textContent = `The playground failed to start.\n\n${error}`;
-  output.classList.add("failed");
-});
+main().catch(failToStart);
