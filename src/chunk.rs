@@ -532,6 +532,23 @@ impl Chunk {
         out
     }
 
+    /// The operand byte at `offset`, or 0 past the end of the code. This text is
+    /// read while somebody looks for a fault, so a cut chunk must not stop it.
+    fn byte_at(&self, offset: usize) -> usize {
+        self.code.get(offset).copied().unwrap_or(0) as usize
+    }
+
+    /// The two-byte operand at `offset`, high byte first.
+    fn u16_at(&self, offset: usize) -> usize {
+        (self.byte_at(offset) << 8) | self.byte_at(offset + 1)
+    }
+
+    fn constant_text(&self, index: usize) -> String {
+        self.constants
+            .get(index)
+            .map_or_else(|| "?".to_string(), Value::repr)
+    }
+
     /// Disassemble the single instruction at `offset` into `out`, returning the
     /// offset of the next instruction.
     fn disassemble_instruction(&self, out: &mut String, offset: usize) -> usize {
@@ -540,14 +557,16 @@ impl Chunk {
         let _ = write!(out, "{offset:04} ");
         match OpCode::from_u8(self.code[offset]) {
             Some(op @ OpCode::Constant) => {
-                let index = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let value = self
-                    .constants
-                    .get(index)
-                    .map(Value::repr)
-                    .unwrap_or_else(|| "?".to_string());
+                let index = self.byte_at(offset + 1);
+                let value = self.constant_text(index);
                 let _ = writeln!(out, "{:<14}{index} ({value})", op.name());
                 offset + 2
+            }
+            Some(op @ OpCode::ConstantLong) => {
+                let index = self.u16_at(offset + 1);
+                let value = self.constant_text(index);
+                let _ = writeln!(out, "{:<14}{index} ({value})", op.name());
+                offset + 3
             }
             Some(op @ OpCode::BinaryConst) => {
                 let operator = self
@@ -557,81 +576,55 @@ impl Chunk {
                     .and_then(OpCode::from_u8)
                     .map(OpCode::name)
                     .unwrap_or("?");
-                let index = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let value = self
-                    .constants
-                    .get(index)
-                    .map(Value::repr)
-                    .unwrap_or_else(|| "?".to_string());
+                let index = self.byte_at(offset + 2);
+                let value = self.constant_text(index);
                 let _ = writeln!(out, "{:<14}{operator} {index} ({value})", op.name());
                 offset + 3
             }
             Some(
                 op @ (OpCode::Jump | OpCode::JumpIfFalse | OpCode::JumpIfTrue | OpCode::BeginTry),
             ) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let target = offset + 3 + ((high << 8) | low);
+                let target = offset + 3 + self.u16_at(offset + 1);
                 let _ = writeln!(out, "{:<14}{offset} -> {target}", op.name());
                 offset + 3
             }
-            Some(OpCode::Loop) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let target = (offset + 3).saturating_sub((high << 8) | low);
-                let _ = writeln!(out, "{:<14}{offset} -> {target}", OpCode::Loop.name());
+            Some(op @ OpCode::Loop) => {
+                let target = (offset + 3).saturating_sub(self.u16_at(offset + 1));
+                let _ = writeln!(out, "{:<14}{offset} -> {target}", op.name());
                 offset + 3
             }
             Some(op @ (OpCode::GetLocal | OpCode::SetLocal)) => {
-                let slot = self.code.get(offset + 1).copied().unwrap_or(0);
-                let _ = writeln!(out, "{:<14}slot {slot}", op.name());
+                let _ = writeln!(out, "{:<14}slot {}", op.name(), self.byte_at(offset + 1));
                 offset + 2
             }
-            Some(op @ (OpCode::GetLocalLong | OpCode::SetLocalLong)) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let _ = writeln!(out, "{:<14}slot {}", op.name(), (high << 8) | low);
-                offset + 3
-            }
-            Some(op @ OpCode::ConstantLong) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let index = (high << 8) | low;
-                let value = self
-                    .constants
-                    .get(index)
-                    .map(Value::repr)
-                    .unwrap_or_else(|| "?".to_string());
-                let _ = writeln!(out, "{:<14}{index} ({value})", op.name());
+            Some(
+                op @ (OpCode::GetLocalLong
+                | OpCode::SetLocalLong
+                | OpCode::DefineGlobal
+                | OpCode::GetGlobal
+                | OpCode::SetGlobal),
+            ) => {
+                let _ = writeln!(out, "{:<14}slot {}", op.name(), self.u16_at(offset + 1));
                 offset + 3
             }
             Some(op @ (OpCode::Array | OpCode::Map)) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let _ = writeln!(out, "{:<14}{}", op.name(), (high << 8) | low);
+                let _ = writeln!(out, "{:<14}{}", op.name(), self.u16_at(offset + 1));
                 offset + 3
             }
             Some(op @ (OpCode::Call | OpCode::GetUpvalue | OpCode::SetUpvalue)) => {
-                let operand = self.code.get(offset + 1).copied().unwrap_or(0);
-                let _ = writeln!(out, "{:<14}{operand}", op.name());
+                let _ = writeln!(out, "{:<14}{}", op.name(), self.byte_at(offset + 1));
                 offset + 2
             }
-            Some(op @ (OpCode::DefineGlobal | OpCode::GetGlobal | OpCode::SetGlobal)) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let _ = writeln!(out, "{:<14}slot {}", op.name(), (high << 8) | low);
-                offset + 3
-            }
             Some(op @ OpCode::IterSnapshot) => {
-                let pairs = self.code.get(offset + 1).copied().unwrap_or(0);
-                let what = if pairs == 1 { "pairs" } else { "elements" };
+                let what = match self.byte_at(offset + 1) {
+                    1 => "pairs",
+                    _ => "elements",
+                };
                 let _ = writeln!(out, "{:<14}{what}", op.name());
                 offset + 2
             }
             Some(op @ OpCode::CheckUnpack) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let _ = writeln!(out, "{:<14}{} names", op.name(), (high << 8) | low);
+                let _ = writeln!(out, "{:<14}{} names", op.name(), self.u16_at(offset + 1));
                 offset + 3
             }
             Some(op @ (OpCode::Index | OpCode::SetIndex | OpCode::GetField | OpCode::SetField)) => {
@@ -640,26 +633,20 @@ impl Chunk {
                 let _ = writeln!(out, "{}", op.name());
                 offset + 2
             }
-            Some(OpCode::Closure) => {
-                let high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let function = (high << 8) | low;
-                let upvalues = self.code.get(offset + 3).copied().unwrap_or(0) as usize;
+            Some(op @ OpCode::Closure) => {
+                let function = self.u16_at(offset + 1);
+                let upvalues = self.byte_at(offset + 3);
                 let _ = writeln!(
                     out,
                     "{:<14}fn {function} ({upvalues} upvalue(s))",
-                    OpCode::Closure.name()
+                    op.name()
                 );
                 offset + 4 + upvalues * 3
             }
-            Some(OpCode::ForNext) => {
-                let slot_high = self.code.get(offset + 1).copied().unwrap_or(0) as usize;
-                let slot_low = self.code.get(offset + 2).copied().unwrap_or(0) as usize;
-                let slot = (slot_high << 8) | slot_low;
-                let high = self.code.get(offset + 3).copied().unwrap_or(0) as usize;
-                let low = self.code.get(offset + 4).copied().unwrap_or(0) as usize;
-                let target = offset + 5 + ((high << 8) | low);
-                let _ = writeln!(out, "{:<14}slot {slot} -> {target}", OpCode::ForNext.name());
+            Some(op @ OpCode::ForNext) => {
+                let slot = self.u16_at(offset + 1);
+                let target = offset + 5 + self.u16_at(offset + 3);
+                let _ = writeln!(out, "{:<14}slot {slot} -> {target}", op.name());
                 offset + 5
             }
             Some(op) => {
