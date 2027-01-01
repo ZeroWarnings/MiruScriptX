@@ -202,10 +202,6 @@ pub struct Vm {
     /// because a program that ended on purpose has not failed and must not be
     /// reported as though it had.
     exit: Option<i32>,
-    /// The position of the instruction being executed, so a builtin can report
-    /// an error where the call to it happened.
-    line: usize,
-    column: usize,
     /// Higher-order builtins suspended waiting for a call, innermost last.
     tasks: Vec<PendingTask>,
     /// `try` expressions currently being evaluated, innermost last.
@@ -270,8 +266,6 @@ impl Vm {
             screen: Box::new(NoScreen),
             rng: None,
             exit: None,
-            line: 0,
-            column: 0,
             tasks: Vec::new(),
             handlers: Vec::new(),
             loader: Loader::default(),
@@ -1294,9 +1288,6 @@ impl Vm {
                 return Err(MiruError::with_column(line, column, message));
             }
         }
-        let (saved_line, saved_column) = (self.line, self.column);
-        self.line = line;
-        self.column = column;
         let result = match callee {
             Value::Builtin(builtin) => {
                 // Each capability is moved out for the duration of the call and
@@ -1345,8 +1336,6 @@ impl Vm {
                 format!("a {} is not callable", other.type_name()),
             )),
         };
-        self.line = saved_line;
-        self.column = saved_column;
         // Before anything else, because the result of a call that could not
         // write is not a result.
         if let Some(err) = self.output_error.take() {
@@ -1371,12 +1360,6 @@ impl Vm {
     /// zero when nothing is.
     fn resume_depth(&self) -> usize {
         self.tasks.last().map_or(0, |pending| pending.resume_at)
-    }
-
-    /// Build an error at the position of the call being executed, for a builtin
-    /// to report against.
-    pub fn call_error(&self, message: String) -> MiruError {
-        MiruError::with_column(self.line, self.column, message)
     }
 
     /// Run a task whose callback is an ordinary builtin all the way through.
