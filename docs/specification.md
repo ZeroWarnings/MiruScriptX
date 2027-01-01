@@ -911,6 +911,24 @@ the values of that step.
 
 A function that reaches its end without a `return` gives `nil`.
 
+A function can call itself by its name, at the top level and inside a block.
+Inside a block, a function can use its own name and the names that come before
+it. At the top level, a function can also use a name that the file makes later.
+
+```
+fn outer(n) {
+  fn down(i) {
+    if i == 0 { return "end" }
+    return down(i - 1)
+  }
+  return down(n)
+}
+print(outer(3))    // end
+```
+
+Inside its own body, the name of such a function hides an outer variable with
+the same name.
+
 A closure keeps the variables it uses. While the enclosing function runs, the
 closure and the function share each variable. After the enclosing function
 returns, the closure keeps its own copy.
