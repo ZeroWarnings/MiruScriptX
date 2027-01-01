@@ -1690,6 +1690,22 @@ fn binary_op(op: OpCode) -> BinaryOp {
     }
 }
 
+/// The name in a field access.
+///
+/// The compiler always emits a string constant for it, so the check only guards
+/// a hand-built chunk. It is an error rather than a panic because the VM is
+/// driven directly by tests and by the disassembler's readers.
+fn field_key<'a>(name: &'a Value, chunk: &Chunk, access_ip: usize) -> Result<&'a str, MiruError> {
+    match name {
+        Value::Str(key) => Ok(key),
+        other => Err(runtime_error(
+            chunk,
+            access_ip,
+            format!("a field name must be a string, not a {}", other.type_name()),
+        )),
+    }
+}
+
 /// Read `target.name` for a map, or fail.
 ///
 /// The difference from [`index_get`] is the whole reason this exists: a field
@@ -1704,23 +1720,11 @@ fn field_get(
     access_ip: usize,
     target_ip: usize,
 ) -> Result<Value, MiruError> {
-    // The compiler always emits a string constant here, so this only guards a
-    // hand-built chunk. It is an error rather than a panic because the VM is
-    // driven directly by tests and by the disassembler's readers.
-    let key = match name {
-        Value::Str(key) => key,
-        other => {
-            return Err(runtime_error(
-                chunk,
-                access_ip,
-                format!("a field name must be a string, not a {}", other.type_name()),
-            ))
-        }
-    };
+    let key = field_key(name, chunk, access_ip)?;
     match target {
         Value::Map(entries) => {
             let entries = entries.borrow();
-            match entries.get(key.as_str()) {
+            match entries.get(key) {
                 Some(value) => Ok(value.clone()),
                 None => {
                     let message = with_suggestion(
@@ -1816,18 +1820,7 @@ fn field_set(
     access_ip: usize,
     target_ip: usize,
 ) -> Result<(), MiruError> {
-    // As in `field_get`, the compiler always emits a string constant here, so
-    // this only guards a hand-built chunk.
-    let key = match name {
-        Value::Str(key) => key,
-        other => {
-            return Err(runtime_error(
-                chunk,
-                access_ip,
-                format!("a field name must be a string, not a {}", other.type_name()),
-            ))
-        }
-    };
+    let key = field_key(name, chunk, access_ip)?;
     match target {
         Value::Map(entries) => {
             entries.borrow_mut().insert(key.to_string(), value);
