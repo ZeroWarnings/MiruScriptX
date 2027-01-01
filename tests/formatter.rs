@@ -219,16 +219,11 @@ fn a_formatted_program_has_the_same_tree_and_the_same_result() {
             tree(&formatted).as_ref() == Ok(&before),
             "the tree changed for:\n{source}\nwhich became:\n{formatted}"
         );
-        // Not for a program with `match`, whose compiled form can read the wrong
-        // slot and panic. That is the compiler's fault, with or without a
-        // format, and the tree above already answers for the formatter.
-        if !source.contains("match") {
-            assert_eq!(
-                outcome(&formatted),
-                outcome(&source),
-                "the result changed for:\n{source}\nwhich became:\n{formatted}"
-            );
-        }
+        assert_eq!(
+            outcome(&formatted),
+            outcome(&source),
+            "the result changed for:\n{source}\nwhich became:\n{formatted}"
+        );
         assert_eq!(
             miruscriptx::format_source(&formatted).as_deref(),
             Ok(formatted.as_str()),
