@@ -372,25 +372,7 @@ impl Parser {
         };
         self.advance();
         self.expect(TokenKind::As, "after an import path")?;
-        let name = self.peek().clone();
-        let alias = match &name.kind {
-            TokenKind::Ident(alias) => alias.clone(),
-            other if other.reserved_name().is_some() => {
-                return Err(MiruError::with_column(
-                    name.line,
-                    name.column,
-                    crate::token::reserved_as_a_name(other.reserved_name().expect("just checked")),
-                ))
-            }
-            other => {
-                return Err(MiruError::with_column(
-                    name.line,
-                    name.column,
-                    format!("expected a name after 'as' but found {}", other.describe()),
-                ))
-            }
-        };
-        self.advance();
+        let alias = self.expect_name("a name after 'as'")?;
         Ok(Stmt::new(
             StmtKind::Import {
                 spec,
@@ -1124,32 +1106,7 @@ impl Parser {
                     // `config.tiemout` is the name. The target's position rides
                     // along in the opcode's operand byte.
                     let field = self.peek().clone();
-                    let name = match &field.kind {
-                        TokenKind::Ident(name) => name.clone(),
-                        // A module that named something `match` cannot be read
-                        // through `m.match` either, and it is the same fix:
-                        // migrate the module, which renames the field with it.
-                        other if other.reserved_name().is_some() => {
-                            return Err(MiruError::with_column(
-                                field.line,
-                                field.column,
-                                crate::token::reserved_as_a_name(
-                                    other.reserved_name().expect("just checked"),
-                                ),
-                            ))
-                        }
-                        other => {
-                            return Err(MiruError::with_column(
-                                field.line,
-                                field.column,
-                                format!(
-                                    "expected a field name after '.' but found {}",
-                                    other.describe()
-                                ),
-                            ))
-                        }
-                    };
-                    self.advance();
+                    let name = self.expect_name("a field name after '.'")?;
                     expr = self.checked(Expr::new(
                         ExprKind::Field {
                             target: Box::new(expr),
@@ -1422,6 +1379,10 @@ impl Parser {
     }
 
     fn expect_identifier(&mut self, context: &str) -> Result<String, MiruError> {
+        self.expect_name(&format!("an identifier {context}"))
+    }
+
+    fn expect_name(&mut self, wanted: &str) -> Result<String, MiruError> {
         let token = self.peek().clone();
         match token.kind {
             TokenKind::Ident(name) => {
@@ -1430,7 +1391,8 @@ impl Parser {
             }
             // A reserved word in a name's place is not "the wrong token", it is
             // a name that used to be legal, so it gets told what happened to it
-            // rather than what was expected instead.
+            // rather than what was expected instead. A field is the same case: a
+            // module that has the old name needs the same migration.
             ref other if other.reserved_name().is_some() => Err(MiruError::with_column(
                 token.line,
                 token.column,
@@ -1439,10 +1401,7 @@ impl Parser {
             other => Err(MiruError::with_column(
                 token.line,
                 token.column,
-                format!(
-                    "expected an identifier {context} but found {}",
-                    other.describe()
-                ),
+                format!("expected {wanted} but found {}", other.describe()),
             )),
         }
     }
