@@ -2062,14 +2062,20 @@ fn a_part_of_the_install_script_does_not_run() {
 /// have no end, and the test must fail then and not wait.
 #[cfg(unix)]
 fn run_into_a_closed_pipe(args: &[&str]) -> std::process::Output {
+    use std::os::{fd::OwnedFd, unix::net::UnixStream};
     use std::process::Stdio;
 
-    let (reader, writer) = std::io::pipe().expect("a pipe");
-    drop(reader);
+    // Not a pipe whose reader is dropped. On macOS, a program that another
+    // test starts at that moment can hold a copy of the reader, and the pipe
+    // is then still open. A shutdown closes the socket for each copy.
+    let (_reader, writer) = UnixStream::pair().expect("a pair of sockets");
+    writer
+        .shutdown(std::net::Shutdown::Write)
+        .expect("the output closes");
     let mut child = miru()
         .args(args)
         .stdin(Stdio::null())
-        .stdout(writer)
+        .stdout(OwnedFd::from(writer))
         .stderr(Stdio::piped())
         .spawn()
         .expect("failed to launch the miru binary");
