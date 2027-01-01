@@ -1108,12 +1108,6 @@ impl<'g> Compiler<'g> {
                 self.chunk.write_op(OpCode::EndTry, line, column);
                 self.patch_jump(handler, line, column)?;
             }
-            ExprKind::Int(n) => self.constant(Value::Int(*n), line, column)?,
-            ExprKind::Float(f) => self.constant(Value::Float(*f), line, column)?,
-            ExprKind::Str(s) => self.constant(Value::Str(Rc::new(s.clone())), line, column)?,
-            ExprKind::Bool(true) => self.chunk.write_op(OpCode::True, line, column),
-            ExprKind::Bool(false) => self.chunk.write_op(OpCode::False, line, column),
-            ExprKind::Nil => self.chunk.write_op(OpCode::Nil, line, column),
             ExprKind::Array(elements) => {
                 let count = u16::try_from(elements.len()).map_err(|_| {
                     MiruError::with_column(line, column, "array literal has too many elements")
@@ -1176,6 +1170,11 @@ impl<'g> Compiler<'g> {
                 }
                 self.emit_operand(left)?;
             }
+            ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Str(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Nil => unreachable!("`fold` gives the value of each literal"),
             ExprKind::Binary { .. }
             | ExprKind::Logical { .. }
             | ExprKind::Call { .. }
