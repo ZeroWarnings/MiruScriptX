@@ -351,7 +351,9 @@ fn sequence_name(body: &[u8]) -> String {
 mod platform {
     use super::RawMode;
     use nix::libc;
+    use nix::poll::{PollFd, PollFlags, PollTimeout};
     use nix::sys::termios::{self, LocalFlags, SetArg, SpecialCharacterIndices};
+    use std::os::fd::AsFd;
     use std::sync::OnceLock;
 
     /// The settings from before the first raw mode, for a signal handler.
@@ -432,14 +434,9 @@ mod platform {
     /// few milliseconds separates the two without being long enough for a
     /// person to notice.
     pub fn read_bytes_soon() -> Result<Vec<u8>, String> {
-        use nix::poll::{PollFd, PollFlags, PollTimeout};
-        use std::os::fd::AsFd;
-
-        let stdin = std::io::stdin();
-        let mut fds = [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
-        let ready = nix::poll::poll(&mut fds, PollTimeout::from(25u8))
+        let ready = input_within(PollTimeout::from(25u8))
             .map_err(|err| format!("cannot wait for the keyboard: {err}"))?;
-        if ready == 0 {
+        if !ready {
             return Ok(Vec::new());
         }
         read_bytes()
@@ -453,14 +450,14 @@ mod platform {
     /// requires: the read that follows gives nothing and the caller's loop ends,
     /// rather than waiting for a key that will never come.
     pub fn bytes_waiting() -> Result<bool, String> {
-        use nix::poll::{PollFd, PollFlags, PollTimeout};
-        use std::os::fd::AsFd;
+        input_within(PollTimeout::ZERO).map_err(|err| format!("cannot check the keyboard: {err}"))
+    }
 
+    /// Whether standard input has something to read before `limit` is over.
+    fn input_within(limit: PollTimeout) -> nix::Result<bool> {
         let stdin = std::io::stdin();
         let mut fds = [PollFd::new(stdin.as_fd(), PollFlags::POLLIN)];
-        let ready = nix::poll::poll(&mut fds, PollTimeout::ZERO)
-            .map_err(|err| format!("cannot check the keyboard: {err}"))?;
-        Ok(ready != 0)
+        Ok(nix::poll::poll(&mut fds, limit)? != 0)
     }
 }
 
