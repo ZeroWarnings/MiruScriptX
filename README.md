@@ -238,7 +238,7 @@ compiled to bytecode, and the bytecode runs on a stack virtual machine.
 | **Diagnostics** | suggest.rs | 220 | Chooses the name an error offers back when a program misspells one |
 | **Formatter** | formatter.rs | 1197 | Reprints a program in canonical form (`miru fmt`) |
 | **Migration** | migrate.rs | 966 | Renames what version 2.0 reserves, and reports what no tool should rewrite (`miru migrate`) |
-| **CLI and REPL** | main.rs, repl.rs, keyboard.rs | 1648 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
+| **CLI and REPL** | main.rs, repl.rs, replace.rs, keyboard.rs | 1648 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
 | **Library** | lib.rs | 1359 | Ties it together (`parse_program`, `run_source`, `disassemble_source`) |
 | **Total** | **20 files** | **20992** | Written from scratch in Rust |
 

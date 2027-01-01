@@ -80,6 +80,7 @@ a token and the second because `Eof` covers no text at all.
 | `src/lib.rs`         | Ties the modules together (`parse_program`, `run_source`, `disassemble_source`, `format_source`) |
 | `src/main.rs`        | The `miru` command line interface                          |
 | `src/repl.rs`        | The interactive REPL                                       |
+| `src/replace.rs`     | Rewrites a source file, all of it or none of it (`-w`)     |
 | `playground/`        | A separate crate: WebAssembly bindings and the in-browser playground |
 
 ## Key design decisions
