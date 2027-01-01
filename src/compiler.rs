@@ -515,17 +515,19 @@ impl<'g> Compiler<'g> {
     ///
     /// With a `value` pattern the snapshot holds pairs instead, and each
     /// iteration binds both halves of the pair it is given.
-    /// Compile the arms of a `match`, in either form.
+    /// Compile the arms of a `match`, in either form. The caller has already
+    /// left the subject on top of the stack.
     ///
-    /// **The subject is a hidden local rather than a value juggled on the
-    /// stack.** Every case has to compare against it, so it is read once per
-    /// comparison from a slot, the same trick the `for` loop uses for its
-    /// snapshot. `$match` is not a name a program can write.
+    /// **The subject is copied from the top of the stack, not read from a
+    /// slot.** It is the top of the stack each time a case starts, in both
+    /// forms. Its slot is not known in the value form: a `match` can be part of
+    /// a larger expression, and the compiler does not count the values that the
+    /// expression already put on the stack.
     ///
     /// Each arm lays out as:
     ///
     /// ```text
-    ///   for each case:  GetLocal $match ; <case> ; Equal ; JumpIfTrue -> A ; Pop
+    ///   for each case:  Dup ; <case> ; Equal ; JumpIfTrue -> A ; Pop
     ///   Jump -> B                       ; no case matched
     /// A: Pop                            ; drop the true JumpIfTrue left
     ///   [guard: <guard> ; JumpIfFalse -> C ; Pop]
@@ -544,14 +546,8 @@ impl<'g> Compiler<'g> {
         arms: &[crate::ast::MatchArm<B>],
         column: usize,
         mut body: impl FnMut(&mut Self, &B) -> Result<(), MiruError>,
-    ) -> Result<u16, MiruError> {
+    ) -> Result<(), MiruError> {
         let line = subject.line;
-        self.begin_scope();
-        self.expression(subject)?;
-        let subject_slot = u16::try_from(self.locals.len())
-            .map_err(|_| MiruError::with_column(line, column, TOO_MANY_LOCALS))?;
-        self.declare_local("$match", line)?;
-
         let mut ends = Vec::with_capacity(arms.len());
         for arm in arms {
             let (arm_line, arm_column) = arm
@@ -560,13 +556,7 @@ impl<'g> Compiler<'g> {
                 .map_or((line, column), |case| (case.line, case.column));
             let mut to_body = Vec::with_capacity(arm.cases.len());
             for case in &arm.cases {
-                self.local_access(
-                    OpCode::GetLocal,
-                    OpCode::GetLocalLong,
-                    subject_slot,
-                    case.line,
-                    case.column,
-                );
+                self.chunk.write_op(OpCode::Dup, case.line, case.column);
                 self.expression(case)?;
                 self.chunk.write_op(OpCode::Equal, case.line, case.column);
                 to_body.push(self.emit_jump(OpCode::JumpIfTrue, case.line, case.column));
@@ -610,19 +600,13 @@ impl<'g> Compiler<'g> {
         // `else` arm exists, because an `else` arm always runs its body and
         // jumps to the end.
         if !arms.iter().any(|arm| arm.cases.is_empty()) {
-            self.local_access(
-                OpCode::GetLocal,
-                OpCode::GetLocalLong,
-                subject_slot,
-                line,
-                column,
-            );
+            self.chunk.write_op(OpCode::Dup, line, column);
             self.chunk.write_op(OpCode::NoMatch, line, column);
         }
         for jump in ends {
             self.patch_jump(jump, line, column)?;
         }
-        Ok(subject_slot)
+        Ok(())
     }
 
     fn match_statement(
@@ -631,6 +615,13 @@ impl<'g> Compiler<'g> {
         arms: &[crate::ast::MatchArm<Vec<Stmt>>],
         column: usize,
     ) -> Result<(), MiruError> {
+        // The subject is a hidden local here, because the locals of an arm sit
+        // above it and their slots must count it. A statement starts with no
+        // temporary value on the stack, so the count is right. `$match` is not
+        // a name a program can write.
+        self.begin_scope();
+        self.expression(subject)?;
+        self.declare_local("$match", subject.line)?;
         // Each arm is a block with a scope of its own. Only one arm runs, so a
         // local that one arm declares must not count toward the slots of the
         // arms after it.
@@ -942,30 +933,15 @@ impl<'g> Compiler<'g> {
                 self.expression(else_value)?;
                 self.patch_jump(end_jump, line, column)?;
             }
-            // The value form. Each arm's expression is written into the hidden
-            // local's slot, which puts the match's value exactly where the
-            // subject was and leaves the stack one deeper than it started, as
-            // any expression must. `SetLocal` pops, so that is one instruction
-            // rather than a shuffle.
+            // The value form. An arm leaves its value on top of the subject, and
+            // `Nip` takes the subject from under it. That leaves the stack one
+            // deeper than it started, as any expression must.
             ExprKind::Match { subject, arms } => {
-                let slot = self.match_arms(subject, arms, expr.column, |compiler, body| {
+                self.expression(subject)?;
+                self.match_arms(subject, arms, expr.column, |compiler, body| {
                     compiler.expression(body)
                 })?;
-                self.local_access(
-                    OpCode::SetLocal,
-                    OpCode::SetLocalLong,
-                    slot,
-                    expr.line,
-                    expr.column,
-                );
-                self.local_access(
-                    OpCode::GetLocal,
-                    OpCode::GetLocalLong,
-                    slot,
-                    expr.line,
-                    expr.column,
-                );
-                self.end_scope(expr.line, expr.column);
+                self.chunk.write_op(OpCode::Nip, expr.line, expr.column);
             }
             ExprKind::Try(inner) => {
                 // Both ways out leave exactly one value where this expression's

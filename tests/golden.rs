@@ -1205,6 +1205,76 @@ fn a_local_in_an_arm_of_a_match_stays_in_that_arm() {
 }
 
 #[test]
+fn a_match_gives_its_value_inside_a_larger_expression() {
+    check_all(&[
+        // The values that the larger expression already holds stay as they
+        // are: an operand, an element, a map pair, an argument, a target.
+        (
+            "fn f(n) { return 1 + match n { 3 { 10 } else { 20 } } }\n[f(3), f(4)]",
+            "ok [11, 21]",
+        ),
+        (
+            "[1, 2, match 1 { 1 { \"one\" } else { \"other\" } }, 4]",
+            "ok [1, 2, \"one\", 4]",
+        ),
+        (
+            "let m = {\"k\": match 1 { 1 { \"v\" } else { \"w\" } }}\nm",
+            "ok {\"k\": \"v\"}",
+        ),
+        (
+            "max(3, match 1 { 1 { 7 } else { 9 } }, 5)",
+            "ok 7",
+        ),
+        (
+            "let a = [0]\na[0] += match 7 { 7 { 3 } else { 9 } }\na[match 1 { 1 { 0 } else { 5 } }] += 1\na",
+            "ok [4]",
+        ),
+        (
+            "let m = {\"k\": 1}\nm.k += match 7 { 7 { 3 } else { 9 } }\nm.k",
+            "ok 4",
+        ),
+        // In each part of another `match`: an arm, the subject, a case, and a
+        // guard.
+        (
+            "fn f(x) { return [x, match x { 5 { [x, match x { 5 { \"in\" } else { 0 } }] } else { 1 } }] }\nf(5)",
+            "ok [5, [5, \"in\"]]",
+        ),
+        (
+            "1 + match match 2 { 2 { 8 } else { 9 } } { 8 { 10 } else { 20 } }",
+            "ok 11",
+        ),
+        (
+            "1 + match 4 { match 1 { 1 { 4 } else { 5 } } { 10 } else { 20 } }",
+            "ok 11",
+        ),
+        (
+            "1 + match 4 { 4 if match 1 { 1 { false } else { true } } { 10 } 4 { 30 } else { 20 } }",
+            "ok 31",
+        ),
+        // In a default, which the compiler evaluates with the earlier
+        // parameters on the stack.
+        (
+            "fn f(a, b = 1 + match a { 1 { 10 } else { 20 } }, c = b) { return [a, b, c] }\n[f(1), f(2), f(2, 3)]",
+            "ok [[1, 11, 11], [2, 21, 21], [2, 3, 3]]",
+        ),
+        // A case and an arm can hold a function that captures a local.
+        (
+            "fn f(n) {\n  let k = n\n  return [0, match n { 1 { fn() { return k } } else { fn() { return -k } } }]\n}\n[f(1)[1](), f(2)[1]()]",
+            "ok [1, -2]",
+        ),
+        // An error in a part, caught with other values on the stack.
+        (
+            "[1, is_error(try match 1 { 1 { 1 / 0 } else { 2 } }), 3]",
+            "ok [1, true, 3]",
+        ),
+        (
+            "[1, (try match 9 { 1 { 1 } }).message, 3]",
+            "ok [1, \"no arm of this match takes 9\", 3]",
+        ),
+    ]);
+}
+
+#[test]
 fn a_match_refuses_the_shapes_that_cannot_be_read() {
     check_rendered(&[
         (

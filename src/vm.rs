@@ -1107,6 +1107,16 @@ impl Vm {
                         let top = self.stack.remove(len - 1);
                         self.stack.insert(len - 3, top);
                     }
+                    // The two stack moves a `match` is built from.
+                    OpCode::Dup => {
+                        let top = self.peek().clone();
+                        self.stack.push(top);
+                    }
+                    OpCode::Nip => {
+                        let top = self.pop();
+                        self.pop();
+                        self.stack.push(top);
+                    }
                     OpCode::Return => {
                         let result = self.pop();
                         let frame = self.frames.pop().expect("a call frame");

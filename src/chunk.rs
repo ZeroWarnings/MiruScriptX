@@ -169,6 +169,16 @@ pub enum OpCode {
     /// has to read through a target and then store through the same target
     /// without evaluating its parts twice.
     DupTwo,
+    /// Push a copy of the top value.
+    ///
+    /// `[a]` becomes `[a, a]`. A `match` compares its subject with each case,
+    /// and a comparison takes both of its operands off the stack.
+    Dup,
+    /// Drop the value under the top value.
+    ///
+    /// `[a, b]` becomes `[b]`. The value of a `match` is on top of its subject,
+    /// and this takes the subject away.
+    Nip,
     /// Move the top value below the two under it.
     ///
     /// `[a, b, c]` becomes `[c, a, b]`. The other half of compound assignment:
@@ -244,7 +254,7 @@ pub enum OpCode {
 /// Every opcode in declaration order, so a byte decodes by indexing rather than
 /// by comparison. The order must match the enum, which `opcodes_match_their_byte`
 /// checks.
-const OPCODES: [OpCode; 58] = [
+const OPCODES: [OpCode; 60] = [
     OpCode::Constant,
     OpCode::Nil,
     OpCode::True,
@@ -293,6 +303,8 @@ const OPCODES: [OpCode; 58] = [
     OpCode::Call,
     OpCode::Pop,
     OpCode::DupTwo,
+    OpCode::Dup,
+    OpCode::Nip,
     OpCode::Rot3,
     OpCode::Return,
     OpCode::BinaryConst,
@@ -380,6 +392,8 @@ impl OpCode {
             OpCode::Call => "CALL",
             OpCode::Pop => "POP",
             OpCode::DupTwo => "DUP2",
+            OpCode::Dup => "DUP",
+            OpCode::Nip => "NIP",
             OpCode::Rot3 => "ROT3",
             OpCode::Return => "RETURN",
             OpCode::BinaryConst => "BINARY_CONST",
