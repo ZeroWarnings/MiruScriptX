@@ -494,19 +494,10 @@ fn precedence(expr: &Expr) -> u8 {
 /// Render a subexpression, wrapping it in parentheses when its binding power is
 /// below `min` (so the reprinted form parses back to the same tree).
 fn fmt_operand(expr: &Expr, min: u8) -> String {
-    fmt_first_operand(expr, min, false)
-}
-
-/// Render the subexpression that an expression begins with, which starts the
-/// statement whenever the expression around it does.
-///
-/// Parentheses added for binding power settle both questions: what is inside
-/// them no longer starts anything.
-fn fmt_first_operand(expr: &Expr, min: u8, starts_statement: bool) -> String {
     if precedence(expr) < min {
         format!("({})", fmt_expr(expr))
     } else {
-        fmt_expr_at(expr, starts_statement)
+        fmt_expr(expr)
     }
 }
 
@@ -525,7 +516,60 @@ fn fmt_statement_start(expr: &Expr) -> String {
     fmt_expr_at(expr, true)
 }
 
-fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
+/// Render an expression, which may begin a statement.
+///
+/// **The first operand is a loop and not recursion**, as it is in the compiler:
+/// a long chain would use one Rust frame for each step. So this goes down to the
+/// leftmost operand, and then adds each step on the way back.
+///
+/// That operand starts the statement whenever the expression around it does.
+/// Parentheses added for binding power end this: what is inside them no longer
+/// starts anything.
+fn fmt_expr_at(expr: &Expr, mut starts_statement: bool) -> String {
+    let mut steps = Vec::new();
+    let mut first = expr;
+    while let Some(operand) = first.first_operand() {
+        let wrapped = precedence(operand) < precedence(first);
+        starts_statement &= !wrapped;
+        steps.push((first, wrapped));
+        first = operand;
+    }
+    let mut out = fmt_first(first, starts_statement);
+    for (step, wrapped) in steps.into_iter().rev() {
+        if wrapped {
+            out = format!("({out})");
+        }
+        out.push_str(&fmt_step(step));
+    }
+    out
+}
+
+/// Render what an expression adds after its first operand.
+fn fmt_step(expr: &Expr) -> String {
+    let power = precedence(expr);
+    match &expr.kind {
+        ExprKind::Field { name, .. } => format!(".{name}"),
+        ExprKind::Index { index, .. } => format!("[{}]", fmt_expr(index)),
+        ExprKind::Call { arguments, .. } => {
+            let args: Vec<String> = arguments.iter().map(fmt_expr).collect();
+            format!("({})", args.join(", "))
+        }
+        ExprKind::Binary { op, right, .. } => {
+            format!(" {} {}", binary_symbol(*op), fmt_operand(right, power + 1))
+        }
+        ExprKind::Logical { op, right, .. } => {
+            let symbol = match op {
+                LogicalOp::And => "&&",
+                LogicalOp::Or => "||",
+            };
+            format!(" {symbol} {}", fmt_operand(right, power + 1))
+        }
+        _ => unreachable!("`first_operand` names each kind that has a step"),
+    }
+}
+
+/// Render an expression that has no first operand.
+fn fmt_first(expr: &Expr, starts_statement: bool) -> String {
     match &expr.kind {
         ExprKind::If { .. } | ExprKind::Match { .. } if starts_statement => {
             format!("({})", fmt_expr(expr))
@@ -573,16 +617,6 @@ fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
                 format!("{{{}}}", parts.join(", "))
             }
         }
-        ExprKind::Field { target, name } => {
-            format!("{}.{name}", fmt_first_operand(target, 12, starts_statement))
-        }
-        ExprKind::Index { target, index } => {
-            format!(
-                "{}[{}]",
-                fmt_first_operand(target, 12, starts_statement),
-                fmt_expr(index)
-            )
-        }
         // Always on one line. An arm is one expression, so there is nothing to
         // break across lines, and the whole point of the form is that the
         // choice fits where the value goes.
@@ -613,35 +647,6 @@ fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
             };
             format!("{symbol}{}", fmt_operand(operand, 11))
         }
-        ExprKind::Binary { op, left, right } => {
-            let power = precedence(expr);
-            format!(
-                "{} {} {}",
-                fmt_first_operand(left, power, starts_statement),
-                binary_symbol(*op),
-                fmt_operand(right, power + 1)
-            )
-        }
-        ExprKind::Logical { op, left, right } => {
-            let power = precedence(expr);
-            let symbol = match op {
-                LogicalOp::And => "&&",
-                LogicalOp::Or => "||",
-            };
-            format!(
-                "{} {symbol} {}",
-                fmt_first_operand(left, power, starts_statement),
-                fmt_operand(right, power + 1)
-            )
-        }
-        ExprKind::Call { callee, arguments } => {
-            let args: Vec<String> = arguments.iter().map(fmt_expr).collect();
-            format!(
-                "{}({})",
-                fmt_first_operand(callee, 12, starts_statement),
-                args.join(", ")
-            )
-        }
         ExprKind::Function { params, body } => {
             format!("fn({}) {}", fmt_params(params), block_inline(body))
         }
@@ -658,6 +663,11 @@ fn fmt_expr_at(expr: &Expr, starts_statement: bool) -> String {
                 .collect();
             format!("match {} {{ {} }}", fmt_expr(subject), arms.join(" "))
         }
+        ExprKind::Field { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::Call { .. }
+        | ExprKind::Binary { .. }
+        | ExprKind::Logical { .. } => unreachable!("`fmt_expr_at` goes to the first operand"),
     }
 }
 

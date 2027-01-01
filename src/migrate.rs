@@ -568,9 +568,15 @@ fn notes_in_stmt(stmt: &Stmt, bound: &HashSet<String>, notes: &mut Vec<Note>) {
     }
 }
 
+/// Look at each call in an expression, from the outside in.
+///
+/// The first operand is a loop and not recursion, because a long chain would
+/// use one Rust frame for each step.
 fn notes_in_expr(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
-    match &expr.kind {
-        ExprKind::Call { callee, arguments } => {
+    let mut steps = Vec::new();
+    let mut first = expr;
+    while let Some(operand) = first.first_operand() {
+        if let ExprKind::Call { callee, arguments } = &first.kind {
             if let ExprKind::Identifier(name) = &callee.kind {
                 if !bound.contains(name) {
                     if let Some(message) = call_note(name, arguments) {
@@ -581,11 +587,30 @@ fn notes_in_expr(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
                     }
                 }
             }
-            notes_in_expr(callee, bound, notes);
-            for argument in arguments {
-                notes_in_expr(argument, bound, notes);
-            }
         }
+        steps.push(first);
+        first = operand;
+    }
+    notes_in_first(first, bound, notes);
+    for step in steps.into_iter().rev() {
+        match &step.kind {
+            ExprKind::Call { arguments, .. } => {
+                for argument in arguments {
+                    notes_in_expr(argument, bound, notes);
+                }
+            }
+            ExprKind::Index { index: right, .. }
+            | ExprKind::Binary { right, .. }
+            | ExprKind::Logical { right, .. } => notes_in_expr(right, bound, notes),
+            // A field has a name and nothing to look at.
+            _ => {}
+        }
+    }
+}
+
+/// Look at an expression that has no first operand.
+fn notes_in_first(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
+    match &expr.kind {
         ExprKind::Array(items) => {
             for item in items {
                 notes_in_expr(item, bound, notes);
@@ -597,19 +622,8 @@ fn notes_in_expr(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
                 notes_in_expr(value, bound, notes);
             }
         }
-        ExprKind::Index { target, index } => {
-            notes_in_expr(target, bound, notes);
-            notes_in_expr(index, bound, notes);
-        }
-        ExprKind::Field { target, .. }
-        | ExprKind::Unary {
-            operand: target, ..
-        } => notes_in_expr(target, bound, notes),
+        ExprKind::Unary { operand, .. } => notes_in_expr(operand, bound, notes),
         ExprKind::Try(inner) => notes_in_expr(inner, bound, notes),
-        ExprKind::Binary { left, right, .. } | ExprKind::Logical { left, right, .. } => {
-            notes_in_expr(left, bound, notes);
-            notes_in_expr(right, bound, notes);
-        }
         ExprKind::If {
             condition,
             then_value,
@@ -643,6 +657,11 @@ fn notes_in_expr(expr: &Expr, bound: &HashSet<String>, notes: &mut Vec<Note>) {
         | ExprKind::Bool(_)
         | ExprKind::Nil
         | ExprKind::Identifier(_) => {}
+        ExprKind::Call { .. }
+        | ExprKind::Index { .. }
+        | ExprKind::Field { .. }
+        | ExprKind::Binary { .. }
+        | ExprKind::Logical { .. } => unreachable!("`notes_in_expr` goes to the first operand"),
     }
 }
 

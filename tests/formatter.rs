@@ -299,3 +299,34 @@ fn a_comment_between_two_lines_survives_a_format() {
     }
     assert!(tested > 500, "only {tested} generated programs parsed");
 }
+
+/// A chain of operators, calls, or keys nests to the left, one level for each
+/// step, and each function starts a new count. So the tree of this program is
+/// far taller than the limit on one expression.
+#[test]
+fn a_long_chain_in_each_of_many_nested_functions_is_formatted_and_migrated() {
+    for step in [" + 1", "[0]", ".key", "(slice(a, -1))", " || 1"] {
+        let source = (0..20).fold(String::from("a"), |inner, _| {
+            format!("fn() {{ return {inner} }}(){}", step.repeat(4500))
+        });
+        let source = format!("let f = {source}\n");
+        // The stack that `miru` gives itself.
+        let (formatted, migration) = std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn({
+                let source = source.clone();
+                move || {
+                    (
+                        miruscriptx::format_source(&source).expect("it formats"),
+                        miruscriptx::migrate::migrate(&source).expect("it migrates"),
+                    )
+                }
+            })
+            .expect("the thread starts")
+            .join()
+            .expect("the thread ends");
+        assert!(formatted == source, "{step:?} changed");
+        let calls = source.matches("slice").count();
+        assert_eq!(migration.notes.len(), calls, "the notes for {step:?}");
+    }
+}
