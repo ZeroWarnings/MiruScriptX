@@ -1196,7 +1196,8 @@ impl std::fmt::Display for Value {
     }
 }
 
-fn format_float(f: f64) -> String {
+/// A float as a program prints it, which always carries a decimal point.
+pub(crate) fn format_float(f: f64) -> String {
     if f.is_nan() {
         return "nan".to_string();
     }

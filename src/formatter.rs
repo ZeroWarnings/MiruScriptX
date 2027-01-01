@@ -17,6 +17,7 @@
 use std::collections::HashSet;
 
 use crate::ast::{BinaryOp, Expr, ExprKind, LogicalOp, Params, Pattern, Stmt, StmtKind, UnaryOp};
+use crate::value::{format_float, quoted_string};
 
 /// A single line comment, remembered so the formatter can put it back.
 #[derive(Debug, Clone)]
@@ -337,7 +338,7 @@ fn stmt_inline(stmt: &Stmt) -> String {
             spec,
             alias,
             column: _,
-        } => format!("import {} as {alias}", fmt_string(spec)),
+        } => format!("import {} as {alias}", quoted_string(spec)),
         StmtKind::Let { pattern, value } => {
             format!("let {} = {}", fmt_pattern(pattern), fmt_expr(value))
         }
@@ -623,7 +624,7 @@ fn fmt_first(expr: &Expr, starts_statement: bool) -> String {
                     crate::token::FStringPart::Text(text) => {
                         // Braces are doubled back, and every other character
                         // goes through the same escaping a plain string uses.
-                        let escaped = fmt_string(text);
+                        let escaped = quoted_string(text);
                         let inner = &escaped[1..escaped.len() - 1];
                         out.push_str(&inner.replace('{', "{{").replace('}', "}}"));
                     }
@@ -640,7 +641,7 @@ fn fmt_first(expr: &Expr, starts_statement: bool) -> String {
 
         ExprKind::Int(n) => n.to_string(),
         ExprKind::Float(f) => fmt_float(*f),
-        ExprKind::Str(s) => fmt_string(s),
+        ExprKind::Str(s) => quoted_string(s),
         ExprKind::Bool(b) => b.to_string(),
         ExprKind::Nil => "nil".to_string(),
         ExprKind::Identifier(name) => name.clone(),
@@ -743,21 +744,7 @@ fn fmt_float(f: f64) -> String {
     if f.is_infinite() {
         return format!("1{}.0", "0".repeat(f64::MAX_10_EXP as usize + 1));
     }
-    let text = f.to_string();
-    if text.contains(['.', 'e', 'E']) {
-        text
-    } else {
-        format!("{text}.0")
-    }
-}
-
-/// Render a string literal with quotes and the escapes the lexer understands.
-///
-/// The same function that decides what a program prints for a string inside an
-/// array, because the two answers have to agree. They were two copies of one
-/// list until 1.4, and the list was wrong in both.
-fn fmt_string(s: &str) -> String {
-    crate::value::quoted_string(s)
+    format_float(f)
 }
 
 #[cfg(test)]
