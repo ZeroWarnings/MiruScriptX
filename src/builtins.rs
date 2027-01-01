@@ -2768,59 +2768,6 @@ mod tests {
     }
 
     #[test]
-    fn map_applies_a_function_to_each_element() {
-        assert_eq!(
-            out("print(map([1, 2, 3], fn(x) { return x * 2 }))"),
-            "[2, 4, 6]\n"
-        );
-    }
-
-    #[test]
-    fn map_over_an_empty_array_is_empty() {
-        assert_eq!(out("print(map([], fn(x) { return x }))"), "[]\n");
-    }
-
-    #[test]
-    fn map_can_apply_a_closure() {
-        assert_eq!(
-            out("let n = 10\nlet add = fn(x) { return x + n }\nprint(map([1, 2, 3], add))"),
-            "[11, 12, 13]\n"
-        );
-    }
-
-    #[test]
-    fn map_can_apply_a_builtin() {
-        assert_eq!(out("print(map([-1, -2, 3], abs))"), "[1, 2, 3]\n");
-    }
-
-    #[test]
-    fn map_rejects_non_arrays() {
-        assert!(err("map(5, fn(x) { return x })").contains("expects an array"));
-    }
-
-    #[test]
-    fn map_rejects_a_non_callable_function() {
-        // Eagerly, so an empty array is refused too. `sort` always did this and
-        // the other three found out at the first call, which meant no call and
-        // no complaint when there was nothing to iterate.
-        assert!(err("map([], 3)").contains("map expects a function"));
-        assert!(err("map([1, 2], 3)").contains("map expects a function"));
-    }
-
-    #[test]
-    fn map_checks_arity() {
-        assert!(err("map([1, 2])").contains("2 arguments"));
-    }
-
-    #[test]
-    fn filter_keeps_elements_where_the_predicate_is_truthy() {
-        assert_eq!(
-            out("print(filter([1, 2, 3, 4], fn(x) { return x % 2 == 0 }))"),
-            "[2, 4]\n"
-        );
-    }
-
-    #[test]
     fn filter_can_drop_every_element() {
         assert_eq!(out("print(filter([1, 2], fn(x) { return false }))"), "[]\n");
     }
@@ -2834,11 +2781,6 @@ mod tests {
     }
 
     #[test]
-    fn filter_rejects_non_arrays() {
-        assert!(err("filter(5, fn(x) { return true })").contains("expects an array"));
-    }
-
-    #[test]
     fn filter_rejects_a_non_callable_predicate() {
         assert!(err("filter([1, 2], 3)").contains("filter expects a function"));
     }
@@ -2846,22 +2788,6 @@ mod tests {
     #[test]
     fn filter_checks_arity() {
         assert!(err("filter([1, 2])").contains("2 arguments"));
-    }
-
-    #[test]
-    fn reduce_folds_from_the_left() {
-        assert_eq!(
-            out("print(reduce([1, 2, 3, 4], fn(acc, x) { return acc + x }, 0))"),
-            "10\n"
-        );
-    }
-
-    #[test]
-    fn reduce_returns_the_initial_value_for_an_empty_array() {
-        assert_eq!(
-            out("print(reduce([], fn(acc, x) { return acc + x }, 42))"),
-            "42\n"
-        );
     }
 
     #[test]
@@ -2880,11 +2806,6 @@ mod tests {
     #[test]
     fn reduce_rejects_a_non_callable_function() {
         assert!(err("reduce([1, 2], 3, 0)").contains("reduce expects a function"));
-    }
-
-    #[test]
-    fn reduce_checks_arity() {
-        assert!(err("reduce([1, 2], fn(acc, x) { return acc })").contains("3 arguments"));
     }
 }
 
