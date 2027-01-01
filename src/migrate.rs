@@ -13,11 +13,11 @@
 //! know what a value will be at run time. Those come back as notes with a line
 //! number, for a person to read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::ast::{Expr, ExprKind, Pattern, Stmt, StmtKind, UnaryOp};
 use crate::lexer::Lexer;
-use crate::token::{FStringPart, TokenKind};
+use crate::token::{FStringPart, Token, TokenKind};
 use crate::MiruError;
 
 /// The words version 2 reserves, which this tool renames.
@@ -65,7 +65,7 @@ impl Migration {
 /// Fails only when the program does not lex or parse, because a file that is
 /// not a program has nothing to migrate.
 pub fn migrate(source: &str) -> Result<Migration, MiruError> {
-    let (renamed, renames) = rename_reserved(source)?;
+    let (renamed, renames, unsure) = rename_reserved(source)?;
     // Parsed from the tokens this module already read, rather than through
     // `crate::parse_program`, which lexes with the version 2 rules. The program
     // being migrated is the one those rules refuse, and a note has to point at
@@ -77,10 +77,13 @@ pub fn migrate(source: &str) -> Result<Migration, MiruError> {
             .next()
             .expect("a failed parse has at least one error")
     })?;
+    let mut notes = notes_for(&program);
+    notes.extend(unsure);
+    notes.sort_by_key(|note| note.line);
     Ok(Migration {
         source: renamed,
         renames,
-        notes: notes_for(&program),
+        notes,
     })
 }
 
@@ -90,6 +93,21 @@ struct Occurrence {
     len: usize,
     word: String,
     line: usize,
+    role: Role,
+}
+
+/// What a reserved word is doing where it is written, which decides what it
+/// becomes.
+enum Role {
+    /// A name this file binds, so every use of it can move together.
+    Name,
+    /// A field of a map, after the dot at this offset. The key is data: it is
+    /// written in a string, or came out of a file, and a rename here would look
+    /// for a key that nobody stored. `m["match"]` reads the same key.
+    Field { dot: usize },
+    /// A field of an imported module, which names a definition in another file.
+    /// That file is migrated too, and its definition gets the underscore.
+    Imported,
 }
 
 /// Rewrite every identifier that 2.0 reserves, and say what was rewritten.
@@ -99,7 +117,7 @@ struct Occurrence {
 /// renamed words in a diff that touches every line. A person has to review this
 /// change, so the change has to be reviewable: nothing moves except the names
 /// that had to.
-fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>), MiruError> {
+fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>, Vec<Note>), MiruError> {
     let (tokens, spans) = Lexer::tokenize_1x_with_spans(source)?;
     let chars: Vec<char> = source.chars().collect();
     let line_starts = line_starts(&chars);
@@ -107,6 +125,9 @@ fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>), MiruError> {
     // Every name the file already uses, so a rename cannot land on one of them.
     let mut taken: HashSet<String> = HashSet::new();
     let mut occurrences: Vec<Occurrence> = Vec::new();
+    let mut notes: Vec<Note> = Vec::new();
+    let aliases = import_aliases(&tokens);
+    let variables = bound_names(&tokens);
 
     for (index, token) in tokens.iter().enumerate() {
         match &token.kind {
@@ -116,11 +137,26 @@ fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>), MiruError> {
                     let Some((start, len)) = spans.tokens.get(index).copied() else {
                         continue;
                     };
+                    let role = match index.checked_sub(1).map(|before| &tokens[before].kind) {
+                        Some(TokenKind::Dot) => match module_before(&tokens, index - 1) {
+                            Some(alias) if aliases.contains(alias) => {
+                                if variables.contains(alias) {
+                                    notes.push(shared_alias_note(token.line, alias, name));
+                                }
+                                Role::Imported
+                            }
+                            _ => Role::Field {
+                                dot: spans.tokens[index - 1].0,
+                            },
+                        },
+                        _ => Role::Name,
+                    };
                     occurrences.push(Occurrence {
                         start,
                         len,
                         word: name.clone(),
                         line: token.line,
+                        role,
                     });
                 }
             }
@@ -139,6 +175,7 @@ fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>), MiruError> {
                             len: name.chars().count(),
                             word: name.clone(),
                             line: *line,
+                            role: Role::Name,
                         });
                     }
                 }
@@ -149,7 +186,101 @@ fn rename_reserved(source: &str) -> Result<(String, Vec<Rename>), MiruError> {
 
     let replacements = choose_replacements(&occurrences, &mut taken);
     let renamed = apply(chars, &occurrences, &replacements);
-    Ok((renamed, summarise(&occurrences, &replacements)))
+    Ok((renamed, summarise(&occurrences, &replacements), notes))
+}
+
+/// The names this file gives to what it imports.
+fn import_aliases(tokens: &[Token]) -> HashSet<&str> {
+    // `as` has no other use, so the name after it is always one of these.
+    tokens
+        .windows(2)
+        .filter(|pair| pair[0].kind == TokenKind::As)
+        .filter_map(|pair| name_of(&pair[1]))
+        .collect()
+}
+
+/// The name on its own before the dot at `dot`, if that is what is there. In
+/// `a.b.match` the thing before the last dot is a field and not a name.
+fn module_before(tokens: &[Token], dot: usize) -> Option<&str> {
+    let name = name_of(tokens.get(dot.checked_sub(1)?)?)?;
+    let after_a_dot = dot >= 2 && tokens[dot - 2].kind == TokenKind::Dot;
+    (!after_a_dot).then_some(name)
+}
+
+fn name_of(token: &Token) -> Option<&str> {
+    match &token.kind {
+        TokenKind::Ident(name) => Some(name),
+        _ => None,
+    }
+}
+
+/// Every name a `let`, a `for`, or a parameter list binds, at any depth.
+///
+/// Read from the tokens, because the three forms are short and a walk of the
+/// tree would have to visit every kind of expression to find the functions
+/// inside it. An `import` is left out: this answers whether a name means
+/// something besides the module.
+fn bound_names(tokens: &[Token]) -> HashSet<&str> {
+    let mut bound = HashSet::new();
+    for (index, token) in tokens.iter().enumerate() {
+        let rest = &tokens[index + 1..];
+        let end = match token.kind {
+            TokenKind::Let => TokenKind::Assign,
+            TokenKind::For => TokenKind::In,
+            TokenKind::Fn => {
+                bound.extend(parameters(rest));
+                continue;
+            }
+            _ => continue,
+        };
+        bound.extend(
+            rest.iter()
+                .take_while(|token| token.kind != end)
+                .filter_map(name_of),
+        );
+    }
+    bound
+}
+
+/// The names bound by what follows `fn`: its own, if it has one, and its
+/// parameters. A default is an expression, and a name inside it is a use.
+fn parameters(after_fn: &[Token]) -> Vec<&str> {
+    let mut names = Vec::new();
+    let mut depth = 0usize;
+    let mut binds = true;
+    for token in after_fn {
+        match &token.kind {
+            TokenKind::Ident(name) if binds => {
+                names.push(name.as_str());
+                binds = false;
+            }
+            TokenKind::LParen | TokenKind::LBracket | TokenKind::LBrace => {
+                depth += 1;
+                binds = depth == 1;
+            }
+            TokenKind::RParen | TokenKind::RBracket | TokenKind::RBrace => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    break;
+                }
+            }
+            TokenKind::Comma if depth == 1 => binds = true,
+            TokenKind::Ellipsis => {}
+            _ => binds = false,
+        }
+    }
+    names
+}
+
+fn shared_alias_note(line: usize, alias: &str, word: &str) -> Note {
+    Note {
+        line,
+        message: format!(
+            "'{alias}' is an import and also a variable in this file, and '{alias}.{word}' \
+             became '{alias}.{word}_' as an import needs. If '{alias}' is a map here, write \
+             {alias}[\"{word}\"]"
+        ),
+    }
 }
 
 fn is_reserved(name: &str) -> bool {
@@ -180,7 +311,7 @@ fn choose_replacements(
 ) -> HashMap<String, String> {
     let mut replacements: HashMap<String, String> = HashMap::new();
     for occurrence in occurrences {
-        if replacements.contains_key(&occurrence.word) {
+        if !matches!(occurrence.role, Role::Name) || replacements.contains_key(&occurrence.word) {
             continue;
         }
         let mut candidate = format!("{}_", occurrence.word);
@@ -191,6 +322,17 @@ fn choose_replacements(
         replacements.insert(occurrence.word.clone(), candidate);
     }
     replacements
+}
+
+/// What one occurrence becomes.
+fn written_as(occurrence: &Occurrence, replacements: &HashMap<String, String>) -> String {
+    match occurrence.role {
+        Role::Name => replacements[&occurrence.word].clone(),
+        Role::Field { .. } => format!("[\"{}\"]", occurrence.word),
+        // What the other file chooses unless it has that name already, which
+        // this file cannot see.
+        Role::Imported => format!("{}_", occurrence.word),
+    }
 }
 
 /// Splice every rename into the source, working backwards so that an edit never
@@ -204,40 +346,43 @@ fn apply(
     let mut order: Vec<&Occurrence> = occurrences.iter().collect();
     order.sort_by_key(|occurrence| std::cmp::Reverse(occurrence.start));
     for occurrence in order {
-        let Some(to) = replacements.get(&occurrence.word) else {
-            continue;
-        };
-        out.splice(
-            occurrence.start..occurrence.start + occurrence.len,
-            to.chars(),
-        );
+        let to = written_as(occurrence, replacements);
+        let name = occurrence.start..occurrence.start + occurrence.len;
+        match occurrence.role {
+            // The bracket goes where the dot was and the key where the name
+            // was, so a line break or a comment between the two stays.
+            Role::Field { dot } => {
+                out.splice(name, to[1..].chars());
+                out[dot] = '[';
+            }
+            _ => {
+                out.splice(name, to.chars());
+            }
+        }
     }
     out.into_iter().collect()
 }
 
-/// One entry per renamed word, holding the lines it appeared on, without
-/// repeats and in order.
+/// One entry per word and what it became, holding the lines it appeared on,
+/// without repeats and in order.
 fn summarise(occurrences: &[Occurrence], replacements: &HashMap<String, String>) -> Vec<Rename> {
-    let mut lines: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut lines: BTreeMap<(String, String), BTreeSet<usize>> = BTreeMap::new();
     for occurrence in occurrences {
-        let entry = lines.entry(occurrence.word.as_str()).or_default();
-        if !entry.contains(&occurrence.line) {
-            entry.push(occurrence.line);
-        }
+        let from = match occurrence.role {
+            Role::Field { .. } => format!(".{}", occurrence.word),
+            _ => occurrence.word.clone(),
+        };
+        let to = written_as(occurrence, replacements);
+        lines.entry((from, to)).or_default().insert(occurrence.line);
     }
-    let mut renames: Vec<Rename> = lines
+    lines
         .into_iter()
-        .map(|(word, mut lines)| {
-            lines.sort_unstable();
-            Rename {
-                from: word.to_string(),
-                to: replacements[word].clone(),
-                lines,
-            }
+        .map(|((from, to), lines)| Rename {
+            from,
+            to,
+            lines: lines.into_iter().collect(),
         })
-        .collect();
-    renames.sort_by(|a, b| a.from.cmp(&b.from));
-    renames
+        .collect()
 }
 
 /// The call sites 2.0 gives a different meaning, which a person has to look at.
@@ -566,6 +711,79 @@ mod tests {
         let migration = run(source);
         assert_eq!(migration.source, source);
         assert!(migration.renames.is_empty());
+    }
+
+    #[test]
+    fn a_map_key_read_as_a_field_keeps_its_name() {
+        let source =
+            "let m = {\"match\": 1, \"use\": 2}\nprint(m.match)\nm.use = 5\nprint(m[\"use\"])\n";
+        let migration = run(source);
+        assert_eq!(
+            migration.source,
+            "let m = {\"match\": 1, \"use\": 2}\nprint(m[\"match\"])\nm[\"use\"] = 5\nprint(m[\"use\"])\n"
+        );
+        assert_eq!(
+            crate::run_capture(&migration.source).as_deref(),
+            Ok("1\n5\n")
+        );
+        assert_eq!(migration.renames[0].from, ".match");
+        assert_eq!(migration.renames[0].to, "[\"match\"]");
+        assert!(migration.notes.is_empty());
+    }
+
+    #[test]
+    fn a_field_and_a_variable_of_one_name_are_told_apart() {
+        let migration = run("let match = {\"match\": {\"use\": 3}}\nprint(match.match.use)\n");
+        assert_eq!(
+            migration.source,
+            "let match_ = {\"match\": {\"use\": 3}}\nprint(match_[\"match\"][\"use\"])\n"
+        );
+        assert_eq!(crate::run_capture(&migration.source).as_deref(), Ok("3\n"));
+    }
+
+    #[test]
+    fn what_stands_between_the_dot_and_the_field_stays() {
+        assert_eq!(
+            run("print((m. // why\n  match))\n").source,
+            "print((m[ // why\n  \"match\"]))\n"
+        );
+    }
+
+    #[test]
+    fn a_field_of_an_import_is_renamed_as_the_module_is() {
+        // The module's own `match` becomes `match_` when that file is migrated.
+        // A `match_` in this file does not change what the other file chose.
+        let migration = run(
+            "import \"./a.miru\" as a\nlet match_ = 1\nlet match = 2\nprint(a.match(1))\nprint(a.b.match)\n",
+        );
+        assert_eq!(
+            migration.source,
+            "import \"./a.miru\" as a\nlet match_ = 1\nlet match__ = 2\nprint(a.match_(1))\nprint(a.b[\"match\"])\n"
+        );
+        assert!(migration.notes.is_empty());
+    }
+
+    #[test]
+    fn an_import_that_shares_its_name_with_a_variable_gets_a_note() {
+        for binding in [
+            "let a = {}",
+            "let [b, [a]] = c",
+            "for i, a in c { }",
+            "fn a() { }",
+            "fn f(b = [1, 2], ...a) { }",
+            "map(c, fn(a) { return 1 })",
+        ] {
+            let migration = run(&format!("import \"./a.miru\" as a\na.match()\n{binding}\n"));
+            assert!(migration.source.contains("a.match_()"));
+            assert_eq!(migration.notes.len(), 1, "{binding}");
+            assert_eq!(migration.notes[0].line, 2);
+            assert!(migration.notes[0].message.contains("a[\"match\"]"));
+        }
+        // A use of the module, also in a default, is not another binding.
+        let migration = run(
+            "import \"./a.miru\" as a\nfn f(b = a.match(), c = [a, a]) { return a }\nlet d = a\n",
+        );
+        assert!(migration.notes.is_empty(), "{:?}", migration.notes);
     }
 
     #[test]
