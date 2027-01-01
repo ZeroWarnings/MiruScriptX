@@ -26,7 +26,7 @@ pub struct Comment {
     /// True when the comment is alone on its line (a leading comment), false
     /// when it trails code on the same line.
     pub own_line: bool,
-    /// The comment's text, without the leading `//` and surrounding whitespace.
+    /// The comment's text, without the leading `//`.
     pub text: String,
 }
 
@@ -243,13 +243,18 @@ fn single_if(branch: &[Stmt]) -> Option<&Stmt> {
     }
 }
 
-/// Normalize a comment to `// text`, or a bare `//` when it has no text.
+/// Put `//` back in front of a comment's text.
+///
+/// What a comment says is the author's, and so is the space inside it: code
+/// that is commented out keeps its indent, and `///` or a ruled line stays what
+/// it was. Only two things are settled here, the space that `//text` is missing
+/// and the white space nobody can see at the end.
 fn render_comment(text: &str) -> String {
-    let content = text.trim();
-    if content.is_empty() {
-        "//".to_string()
-    } else {
+    let content = text.trim_end();
+    if content.starts_with(char::is_alphanumeric) {
         format!("// {content}")
+    } else {
+        format!("//{content}")
     }
 }
 
@@ -953,6 +958,31 @@ mod tests {
             format_program(&stmts, &trivia),
             "let x = 1\n// a note\nlet y = 2\n"
         );
+    }
+
+    #[test]
+    fn the_text_of_a_comment_is_kept() {
+        for (written, printed) in [
+            ("/// doc", "/// doc"),
+            ("//! in", "//! in"),
+            ("//---- x", "//---- x"),
+            ("//     let x = 1", "//     let x = 1"),
+            ("//\ta\tb", "//\ta\tb"),
+            ("// done  ", "// done"),
+            ("//missing", "// missing"),
+            ("//   ", "//"),
+            ("//", "//"),
+        ] {
+            for source in [
+                format!("{written}\nlet y = 2\n"),
+                format!("let y = 2  {written}\n"),
+            ] {
+                assert_eq!(
+                    crate::format_source(&source),
+                    Ok(source.replace(written, printed))
+                );
+            }
+        }
     }
 
     #[test]
