@@ -330,8 +330,8 @@ impl Parser {
             TokenKind::While => self.while_statement(line),
             TokenKind::For => self.for_statement(line),
             TokenKind::Match => self.match_statement(line),
-            TokenKind::Break => self.break_statement(line),
-            TokenKind::Continue => self.continue_statement(line),
+            TokenKind::Break => self.loop_exit("break", StmtKind::Break, line),
+            TokenKind::Continue => self.loop_exit("continue", StmtKind::Continue, line),
             // `Reserved` routes here too, although it is not a name. Without
             // it, `fn loop() { .. }` looks like an anonymous function and
             // complains about a missing '(' rather than about `loop`, which is
@@ -848,30 +848,18 @@ impl Parser {
         Ok(params)
     }
 
-    fn break_statement(&mut self, line: usize) -> Result<Stmt, MiruError> {
+    /// `break` or `continue`, which need a loop around them.
+    fn loop_exit(&mut self, word: &str, kind: StmtKind, line: usize) -> Result<Stmt, MiruError> {
         let column = self.peek().column;
-        self.advance(); // 'break'
+        self.advance(); // the word
         if self.loop_depth == 0 {
             return Err(MiruError::with_column(
                 line,
                 column,
-                "break outside of a loop",
+                format!("{word} outside of a loop"),
             ));
         }
-        Ok(Stmt::new(StmtKind::Break, line))
-    }
-
-    fn continue_statement(&mut self, line: usize) -> Result<Stmt, MiruError> {
-        let column = self.peek().column;
-        self.advance(); // 'continue'
-        if self.loop_depth == 0 {
-            return Err(MiruError::with_column(
-                line,
-                column,
-                "continue outside of a loop",
-            ));
-        }
-        Ok(Stmt::new(StmtKind::Continue, line))
+        Ok(Stmt::new(kind, line))
     }
 
     /// Parse a loop body, marking that `break` and `continue` are allowed inside.
