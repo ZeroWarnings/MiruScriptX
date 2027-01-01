@@ -37,8 +37,10 @@
 //! the keyboard. Section 8.11 of the specification says so, and so does the
 //! wiki.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::BufRead;
+use std::rc::Rc;
 
 /// The terminal settings from before raw mode, put back when this is dropped.
 ///
@@ -52,12 +54,6 @@ pub struct RawMode {
     saved: u32,
 }
 
-/// The keyboard `miru` gives a program.
-///
-/// Raw mode is entered on the first `read_key` and not before, so a program
-/// that never calls it leaves the terminal exactly as it found it. That also
-/// means `miru run` on a program with no `read_key` in it behaves as it always
-/// has, including when standard input is a pipe.
 /// Whether the terminal has been put into raw mode, and whether there is one.
 enum Raw {
     /// No key has been read yet.
@@ -84,21 +80,47 @@ enum Raw {
     NotATerminal,
 }
 
-pub struct RealKeyboard {
+/// Standard input, which the keyboard and the lines of a program share.
+///
+/// **One value for both, because the bytes are one stream.** `read_key` takes
+/// everything that has arrived, which can be many keys. When `input` read the
+/// system by itself, it did not see the bytes that were already here, and the
+/// keyboard did not see the ones that `input` took.
+struct Source {
     raw: Raw,
     /// Bytes read from the terminal but not yet used.
     ///
-    /// One read takes everything that has arrived, which can be many keys. So
-    /// this holds the keys that `read_key` has not given yet, and the tail of a
-    /// sequence this module does not recognise.
+    /// This holds the keys that `read_key` has not given yet, the lines that
+    /// `input` has not given yet, and the tail of a sequence this module does
+    /// not recognise.
     pending: VecDeque<u8>,
 }
 
-impl RealKeyboard {
-    pub fn new() -> RealKeyboard {
-        RealKeyboard {
-            raw: Raw::Untried,
-            pending: VecDeque::new(),
+impl Source {
+    /// Put the terminal into raw mode, if there is one and it is not there yet.
+    fn enter_raw(&mut self) -> Result<(), String> {
+        if matches!(self.raw, Raw::Untried) {
+            self.raw = match RawMode::enter()? {
+                Some(mode) => Raw::On(mode),
+                None => Raw::NotATerminal,
+            };
+        }
+        Ok(())
+    }
+
+    /// Put the terminal back for a line. The next key enters raw mode again.
+    ///
+    /// A person who types a line must see it, and must be able to correct it.
+    fn leave_raw(&mut self) {
+        if matches!(self.raw, Raw::On(_)) {
+            self.raw = Raw::Untried;
+            // In raw mode, Enter on a Windows console is a carriage return
+            // alone. For a line it is the end, as it is at any other time.
+            for byte in &mut self.pending {
+                if *byte == b'\r' {
+                    *byte = b'\n';
+                }
+            }
         }
     }
 
@@ -111,18 +133,74 @@ impl RealKeyboard {
     }
 }
 
-impl miruscriptx::value::Keyboard for RealKeyboard {
-    fn read_key(&mut self) -> Result<Option<String>, String> {
-        if matches!(self.raw, Raw::Untried) {
-            self.raw = match RawMode::enter()? {
-                Some(mode) => Raw::On(mode),
-                None => Raw::NotATerminal,
+/// The keyboard `miru` gives a program.
+///
+/// Raw mode is entered on the first `read_key` and not before, so a program
+/// that never calls it leaves the terminal exactly as it found it. That also
+/// means `miru run` on a program with no `read_key` in it behaves as it always
+/// has, including when standard input is a pipe.
+pub struct RealKeyboard(Rc<RefCell<Source>>);
+
+/// The lines `miru` gives a program, from the same bytes as its keys.
+pub struct RealInput(Rc<RefCell<Source>>);
+
+/// The two readers of standard input.
+pub fn open() -> (RealKeyboard, RealInput) {
+    let source = Rc::new(RefCell::new(Source {
+        raw: Raw::Untried,
+        pending: VecDeque::new(),
+    }));
+    (RealKeyboard(Rc::clone(&source)), RealInput(source))
+}
+
+impl miruscriptx::value::Input for RealInput {
+    fn read_line(&mut self) -> Option<String> {
+        let mut source = self.0.borrow_mut();
+        source.leave_raw();
+        take_line(&mut source.pending, || read_bytes().ok())
+    }
+}
+
+/// Take one line, without its end, out of `pending`. `more` gives the bytes
+/// that arrive next, and none at the end of the input.
+///
+/// A read that fails and a line that is not UTF-8 both give `None`, which is
+/// what `input` gives at the end of the input.
+fn take_line(
+    pending: &mut VecDeque<u8>,
+    mut more: impl FnMut() -> Option<Vec<u8>>,
+) -> Option<String> {
+    let mut line = Vec::new();
+    loop {
+        if let Some(end) = pending.iter().position(|&byte| byte == b'\n') {
+            line.extend(pending.drain(..end));
+            pending.pop_front();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return String::from_utf8(line).ok();
+        }
+        line.extend(pending.drain(..));
+        let arrived = more()?;
+        if arrived.is_empty() {
+            return if line.is_empty() {
+                None
+            } else {
+                String::from_utf8(line).ok()
             };
         }
-        let Some(first) = self.next_byte()? else {
+        pending.extend(arrived);
+    }
+}
+
+impl miruscriptx::value::Keyboard for RealKeyboard {
+    fn read_key(&mut self) -> Result<Option<String>, String> {
+        let mut source = self.0.borrow_mut();
+        source.enter_raw()?;
+        let Some(first) = source.next_byte()? else {
             return Ok(None);
         };
-        decode(first, &mut self.pending, |pending| {
+        decode(first, &mut source.pending, |pending| {
             // Only consulted after an escape, to tell `Escape` pressed alone
             // from the start of a sequence. A key sends its whole sequence at
             // once, so anything that has not arrived within the wait was not
@@ -141,12 +219,13 @@ impl miruscriptx::value::Keyboard for RealKeyboard {
     }
 
     fn key_ready(&mut self) -> Result<bool, String> {
+        let mut source = self.0.borrow_mut();
         // Bytes already read and not yet used mean the next `read_key` needs no
         // terminal at all. Checking this first is not an optimisation: the tail
         // of an unrecognised escape sequence lives here, and asking the platform
         // whether *more* has arrived would say no while a whole key sat in
         // this buffer waiting to be decoded.
-        if !self.pending.is_empty() {
+        if !source.pending.is_empty() {
             return Ok(true);
         }
         // Raw mode is entered on the first read, and a program that asks
@@ -154,12 +233,7 @@ impl miruscriptx::value::Keyboard for RealKeyboard {
         // keeps the two calls agreeing about what standard input is; without
         // it, the first `key_ready` of a run would poll a terminal that is
         // still line-buffered and answer about a line rather than a key.
-        if matches!(self.raw, Raw::Untried) {
-            self.raw = match RawMode::enter()? {
-                Some(mode) => Raw::On(mode),
-                None => Raw::NotATerminal,
-            };
-        }
+        source.enter_raw()?;
         bytes_waiting()
     }
 }

@@ -134,6 +134,10 @@ pub struct Host {
     pub clock: Box<dyn value::Clock>,
     pub keyboard: Box<dyn value::Keyboard>,
     pub screen: Box<dyn value::Screen>,
+    /// Where `input` reads its lines. `None` leaves the choice to the function
+    /// that takes the host: standard input for a run, and the given lines for a
+    /// capture. A host whose keyboard reads the same stream gives both.
+    pub input: Option<Box<dyn Input>>,
 }
 
 impl Host {
@@ -144,6 +148,7 @@ impl Host {
             clock: Box::new(value::NoClock),
             keyboard: Box::new(value::NoKeyboard),
             screen: Box::new(value::NoScreen),
+            input: None,
         }
     }
 
@@ -152,6 +157,9 @@ impl Host {
         vm.set_clock(self.clock);
         vm.set_keyboard(self.keyboard);
         vm.set_screen(self.screen);
+        if let Some(input) = self.input {
+            vm.set_input(input);
+        }
     }
 }
 

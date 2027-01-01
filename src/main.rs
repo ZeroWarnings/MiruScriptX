@@ -168,12 +168,14 @@ impl miruscriptx::value::Clock for RealClock {
 }
 
 /// Everything `miru` gives a program: the file system it was asked for, plus
-/// the clock and the keyboard, which are the same for every run.
+/// the clock, the keyboard, and the screen, which are the same for every run.
 fn host(system: Box<RealSystem>) -> miruscriptx::Host {
+    let (keyboard, input) = keyboard::open();
     miruscriptx::Host {
         system,
         clock: Box::new(RealClock),
-        keyboard: Box::new(keyboard::RealKeyboard::new()),
+        keyboard: Box::new(keyboard),
+        input: Some(Box::new(input)),
         screen: Box::new(screen::RealScreen::new()),
     }
 }

@@ -2169,3 +2169,96 @@ fn keys_that_arrive_together_are_all_read() {
         "up 1000 true\n"
     );
 }
+
+/// Keys and lines come from one stream, so a program can read both and lose
+/// nothing between them.
+#[test]
+fn a_program_can_read_keys_and_lines() {
+    assert_eq!(
+        run_with_keys(
+            "print(read_key())\nprint(input())\nprint(input())\nprint(key_ready(), read_key())",
+            b"yhello\r\nw\xc3\xb6rld\nx"
+        ),
+        "y\nhello\nwörld\ntrue x\n"
+    );
+}
+
+/// What is left in front of the end of the input is a line. After it, there is
+/// nothing.
+#[test]
+fn a_line_after_a_key_can_end_with_the_input() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = miru()
+        .args(["-e", "print(read_key())\nprint(input())\nprint(input())"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("failed to launch the miru binary");
+    child
+        .stdin
+        .take()
+        .expect("child stdin")
+        .write_all(b"yhello")
+        .expect("write to child stdin");
+    let output = child.wait_with_output().expect("wait for miru");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "y\nhello\nnil\n");
+}
+
+/// Start a program with a real terminal as its input and its output.
+#[cfg(unix)]
+fn start_on_a_terminal(source: &str) -> (std::process::Child, std::fs::File) {
+    let terminal = nix::pty::openpty(None, None).expect("a pseudo terminal");
+    let input = terminal.slave.try_clone().expect("a second handle");
+    let child = miru()
+        .args(["-e", source])
+        .stdin(input)
+        .stdout(terminal.slave)
+        .spawn()
+        .expect("failed to launch the miru binary");
+    (child, std::fs::File::from(terminal.master))
+}
+
+/// Read from a terminal until it shows `text`, or until the program ends.
+#[cfg(unix)]
+fn read_until(terminal: &mut std::fs::File, text: &str) -> String {
+    use std::io::Read;
+
+    let mut seen = Vec::new();
+    let mut byte = [0u8; 1];
+    while !seen.ends_with(text.as_bytes()) && terminal.read(&mut byte).is_ok_and(|n| n == 1) {
+        seen.push(byte[0]);
+    }
+    String::from_utf8(seen).expect("utf-8")
+}
+
+/// **`input` after `read_key` shows what the person types.**
+///
+/// `read_key` turns that off, and with it the backspace key. A line needs both.
+/// The key after the line needs them off again.
+#[cfg(unix)]
+#[test]
+fn a_line_after_a_key_is_typed_as_any_other_line() {
+    use std::io::Write;
+
+    let (mut child, mut terminal) = start_on_a_terminal(
+        "print(\"key\")\nread_key()\nprint(\"line\")\nprint(\"got\", input())\nread_key()\nprint(\"end\")",
+    );
+    read_until(&mut terminal, "key\r\n");
+    terminal.write_all(b"k").expect("the key goes out");
+    read_until(&mut terminal, "line\r\n");
+    terminal
+        .write_all(b"hellp\x7fo\n")
+        .expect("the line goes out");
+    let seen = read_until(&mut terminal, "got hello\r\n");
+    assert!(seen.starts_with("hellp"), "the terminal showed {seen:?}");
+    assert!(
+        seen.ends_with("got hello\r\n"),
+        "the terminal showed {seen:?}"
+    );
+    // One key, and no Enter behind it.
+    terminal.write_all(b"q").expect("the key goes out");
+    assert!(read_until(&mut terminal, "end\r\n").ends_with("end\r\n"));
+    assert!(child.wait().expect("the program ends").success());
+}
