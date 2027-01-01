@@ -471,8 +471,27 @@ impl<'g> Compiler<'g> {
         let exit_jump = self.emit_jump(OpCode::JumpIfFalse, line, column);
         self.chunk.write_op(OpCode::Pop, line, column);
         self.begin_scope();
+        let breaks = self.loop_body(loop_start, body, line, column)?;
+        self.patch_jump(exit_jump, line, column)?;
+        self.chunk.write_op(OpCode::Pop, line, column);
+        for break_jump in breaks {
+            self.patch_jump(break_jump, line, column)?;
+        }
+        Ok(())
+    }
+
+    /// Compile the statements of a loop in the scope that the caller began, end
+    /// that scope, and jump back to `start`. Gives the jump of each `break`, for
+    /// the caller to patch once the end of the loop is known.
+    fn loop_body(
+        &mut self,
+        start: usize,
+        body: &[Stmt],
+        line: usize,
+        column: usize,
+    ) -> Result<Vec<usize>, MiruError> {
         self.loops.push(LoopContext {
-            start: loop_start,
+            start,
             body_depth: self.scope_depth,
             breaks: Vec::new(),
         });
@@ -480,15 +499,10 @@ impl<'g> Compiler<'g> {
             self.statement(stmt)?;
         }
         let context = self.loops.pop().expect("loop context");
-        let (end_line, end_column) = body.last().map(|s| (s.line, 1)).unwrap_or((line, column));
+        let (end_line, end_column) = body.last().map_or((line, column), |stmt| (stmt.line, 1));
         self.end_scope(end_line, end_column);
-        self.emit_loop(loop_start, line, column)?;
-        self.patch_jump(exit_jump, line, column)?;
-        self.chunk.write_op(OpCode::Pop, line, column);
-        for break_jump in context.breaks {
-            self.patch_jump(break_jump, line, column)?;
-        }
-        Ok(())
+        self.emit_loop(start, line, column)?;
+        Ok(context.breaks)
     }
 
     /// Compile `for name in iterable { .. }`. The iterable is snapshotted into a
@@ -663,21 +677,10 @@ impl<'g> Compiler<'g> {
                 }
             }
         }
-        self.loops.push(LoopContext {
-            start: loop_start,
-            body_depth: self.scope_depth,
-            breaks: Vec::new(),
-        });
-        for stmt in body {
-            self.statement(stmt)?;
-        }
-        let context = self.loops.pop().expect("loop context");
-        let (end_line, end_column) = body.last().map(|s| (s.line, 1)).unwrap_or((line, column));
-        self.end_scope(end_line, end_column);
-        self.emit_loop(loop_start, line, column)?;
+        let breaks = self.loop_body(loop_start, body, line, column)?;
 
         self.patch_jump(exit_jump, line, column)?;
-        for break_jump in context.breaks {
+        for break_jump in breaks {
             self.patch_jump(break_jump, line, column)?;
         }
         self.end_scope(line, column);
