@@ -354,22 +354,30 @@ fn replace_file(path: &str, contents: &str) -> std::io::Result<()> {
     }
 
     let directory = target.parent().unwrap_or(std::path::Path::new("."));
-    let (temporary, file) = match create_beside(directory) {
-        Ok(created) => created,
-        // A file can be writable in a directory that is not. Writing in place
-        // is then the only way there is, and refusing would stop a command that
-        // works today.
-        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-            return std::fs::write(&target, contents);
+    let result = create_beside(directory).and_then(|(temporary, file)| {
+        let replaced =
+            fill(file, contents, &metadata).and_then(|()| std::fs::rename(&temporary, &target));
+        if replaced.is_err() {
+            let _ = std::fs::remove_file(&temporary);
         }
-        Err(err) => return Err(err),
-    };
-    let result =
-        fill(file, contents, &metadata).and_then(|()| std::fs::rename(&temporary, &target));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
+        replaced
+    });
+    match result {
+        // A file can be writable where no other file can take its place: the
+        // directory is not writable, the file belongs to somebody else, or it
+        // is mounted by itself, as in a container. Writing in place is then the
+        // only way there is, and refusing would stop a command that works. A
+        // full disk is neither of these errors.
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ResourceBusy
+            ) =>
+        {
+            std::fs::write(&target, contents)
+        }
+        other => other,
     }
-    result
 }
 
 /// Create a new, empty file in `directory` under a name nothing has.
@@ -408,12 +416,16 @@ fn fill(
     use std::io::Write;
     file.write_all(contents.as_bytes())?;
     // The owner first, because changing it can clear permission bits. Only
-    // root can give a file away, and for anybody else the owner is the same
-    // already, so a refusal is not a reason to stop.
+    // root can give a file away, and a person can give it only to a group they
+    // are in. A refusal stops this: in a directory that people share, the new
+    // file would belong to the wrong person, and the right one could lose it.
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let _ = std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()));
+        let made = file.metadata()?;
+        if (made.uid(), made.gid()) != (original.uid(), original.gid()) {
+            std::os::unix::fs::fchown(&file, Some(original.uid()), Some(original.gid()))?;
+        }
     }
     file.set_permissions(original.permissions())?;
     // Before the rename, so a loss of power cannot leave the new name on a file

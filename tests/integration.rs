@@ -1378,6 +1378,51 @@ fn fmt_write_keeps_a_symbolic_link_and_the_permissions() {
     std::fs::remove_dir_all(&directory).expect("the directory is removed");
 }
 
+/// **A file that no other file can replace is still formatted.**
+///
+/// A new file cannot take the place of one that may be written and not deleted,
+/// and it cannot have a group that the person is not in. Either way the file
+/// keeps its name, its group, and its place on the disk. Only macOS lets a
+/// person without special rights make these two files.
+#[cfg(target_os = "macos")]
+#[test]
+fn fmt_write_works_on_a_file_that_cannot_be_replaced() {
+    use std::os::unix::fs::MetadataExt;
+
+    let directory = empty_directory("irreplaceable");
+    let kept = directory.join("kept.miru");
+    std::fs::write(&kept, "let   x = 1\n").expect("the source is written");
+    let access = |change: &str| {
+        let status = Command::new("chmod")
+            .args([change, "everyone deny delete"])
+            .arg(&kept)
+            .status();
+        assert!(status.expect("chmod runs").success());
+    };
+    access("+a");
+
+    // A file gets the group of the directory it is made in, and keeps it when
+    // it moves. This one comes from a directory of the group `wheel`.
+    let shared = directory.join("shared.miru");
+    let made = std::path::PathBuf::from(format!("/tmp/miru-shared-{}.miru", std::process::id()));
+    std::fs::write(&made, "let   x = 1\n").expect("the source is written");
+    std::fs::rename(&made, &shared).expect("the source is moved");
+
+    for path in [&kept, &shared] {
+        let before = std::fs::metadata(path).expect("it is there");
+        let output = miru().args(["fmt", "-w"]).arg(path).output().expect("runs");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{}: {errors}", path.display());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "let x = 1\n");
+        let after = std::fs::metadata(path).expect("it is there");
+        assert_eq!(after.gid(), before.gid(), "{}", path.display());
+        assert_eq!(after.mode(), before.mode(), "{}", path.display());
+    }
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+    access("-a");
+    std::fs::remove_dir_all(&directory).expect("the directory is removed");
+}
+
 #[cfg(unix)]
 #[test]
 fn fmt_write_still_refuses_a_file_that_is_read_only() {
