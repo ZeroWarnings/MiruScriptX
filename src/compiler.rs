@@ -289,11 +289,17 @@ impl<'g> Compiler<'g> {
                 column,
             } => self.match_statement(subject, arms, *column)?,
             StmtKind::Function { name, params, body } => {
-                self.function(Some(name), params, body, stmt.line, 1)?;
                 if self.scope_depth == 0 {
+                    self.function(Some(name), params, body, stmt.line, 1)?;
                     self.named_global(OpCode::DefineGlobal, name, stmt.line, 1)?;
                 } else {
+                    // The name comes first, so that the body can use it and the
+                    // function can call itself. The closure then captures the
+                    // slot that it goes into itself. `let` is the other way
+                    // around, because its value is evaluated before the name
+                    // exists.
                     self.declare_local(name, stmt.line)?;
+                    self.function(Some(name), params, body, stmt.line, 1)?;
                 }
             }
         }

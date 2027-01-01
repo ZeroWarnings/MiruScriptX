@@ -1275,6 +1275,50 @@ fn a_match_gives_its_value_inside_a_larger_expression() {
 }
 
 #[test]
+fn a_function_inside_a_block_can_call_itself() {
+    check_all(&[
+        (
+            "fn outer() {\n  fn fact(n) { if n < 2 { return 1 } return n * fact(n - 1) }\n  return fact(5)\n}\nouter()",
+            "ok 120",
+        ),
+        (
+            "let r = 0\nif true {\n  let before = 1\n  fn fact(n) { if n < 2 { return before } return n * fact(n - 1) }\n  r = fact(5)\n}\nr",
+            "ok 120",
+        ),
+        // The inner function and not a global function with the same name.
+        (
+            "fn fact(n) { return -1 }\nfn outer() {\n  fn fact(n) { if n < 2 { return 1 } return n * fact(n - 1) }\n  return fact(5)\n}\n[outer(), fact(5)]",
+            "ok [120, -1]",
+        ),
+        // It works after the outer function returned, and each call of the
+        // outer function makes its own.
+        (
+            "fn counter(step) {\n  fn down(n) { if n <= 0 { return n } return down(n - step) }\n  return down\n}\nlet a = counter(2)\nlet b = counter(3)\n[a(5), b(5)]",
+            "ok [-1, -1]",
+        ),
+        // From a function inside the function, and from a default.
+        (
+            "fn outer() {\n  fn sum(a) { if len(a) == 0 { return 0 } let rest = fn() { return sum(slice(a, 1, len(a))) }; return a[0] + rest() }\n  return sum([1, 2, 3])\n}\nouter()",
+            "ok 6",
+        ),
+        (
+            "fn outer() {\n  fn f(n, r = if n > 0 { f(n - 1) + 1 } else { 0 }) { return r }\n  return f(4)\n}\nouter()",
+            "ok 4",
+        ),
+        // A `let` still evaluates its value before its name exists.
+        (
+            "fn outer() {\n  let f = fn() { return f() }\n  return f()\n}\nouter()",
+            "err undefined variable 'f' @ 2:25",
+        ),
+        // Without an end, it reaches the call depth limit.
+        (
+            "fn outer() {\n  fn f() { return f() }\n  return f()\n}\nouter()",
+            "err call depth limit of 10000 exceeded @ 2:19",
+        ),
+    ]);
+}
+
+#[test]
 fn a_match_refuses_the_shapes_that_cannot_be_read() {
     check_rendered(&[
         (
