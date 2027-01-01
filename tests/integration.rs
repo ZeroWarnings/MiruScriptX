@@ -1959,3 +1959,53 @@ fn running_a_file_gives_a_clock_too() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "int\n");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_part_of_the_install_script_does_not_run() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    // `curl ... | sh` gives the shell a part when the connection breaks. The
+    // shell only reads here (`-n`), so nothing is installed if this fails.
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/install.sh");
+    let script = std::fs::read_to_string(script).expect("the script is in the repository");
+    let accepts = |part: &str| {
+        let mut child = Command::new("sh")
+            .arg("-n")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("runs");
+        // A shell that has seen enough closes the pipe, which is not a failure.
+        let _ = child
+            .stdin
+            .take()
+            .expect("it is a pipe")
+            .write_all(part.as_bytes());
+        child.wait().expect("ends").success()
+    };
+    assert!(accepts(&script), "the whole script is not correct");
+
+    // The comments at the top do nothing, and the steps start with the first
+    // line that is not one of them.
+    let steps = script
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with('#') || line.trim().is_empty())
+        .map(str::len)
+        .sum::<usize>();
+    let cuts = script[steps..]
+        .match_indices('\n')
+        .map(|(at, _)| steps + at)
+        .filter(|at| at + 1 < script.len());
+    let mut tested = 0;
+    for cut in cuts {
+        tested += 1;
+        assert!(
+            !accepts(&script[..cut]),
+            "the script is accepted when it ends after:\n{}",
+            &script[script[..cut].rfind('\n').unwrap_or(0)..cut]
+        );
+    }
+    assert!(tested > 50, "only {tested} places to cut were found");
+}

@@ -12,6 +12,12 @@
 # checksum that does not match all stop the script. A wrong binary installed
 # quietly is worse than no binary.
 
+# One group around everything, closed by the last line. `curl ... | sh` hands the
+# shell whatever arrived, and a connection that breaks half way leaves half a
+# script. The shell reads a group to its end before it runs any of it, so half of
+# this is a syntax error rather than some of the steps and an exit code of 0.
+{
+
 set -eu
 
 REPO="ZeroWarnings/miruscriptx"
@@ -131,3 +137,5 @@ case ":$PATH:" in
 esac
 
 "$INSTALL_DIR/miru" --version
+
+}
