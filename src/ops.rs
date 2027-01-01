@@ -319,16 +319,10 @@ pub fn string_index(index: &Value, s: &str) -> Result<String, String> {
     // The length is counted first rather than after a failure, because a
     // negative index needs it to resolve at all.
     let len = s.chars().count();
-    let wanted = resolve_index(*n, len)
-        .ok_or_else(|| format!("index {n} is out of range for a string of length {len}"))?;
-    match s.chars().nth(wanted) {
-        Some(found) => Ok(found.to_string()),
-        // Unreachable: `resolve_index` has already held `wanted` below `len`,
-        // and `len` is this string's own character count.
-        None => Err(format!(
-            "index {n} is out of range for a string of length {len}"
-        )),
-    }
+    let out_of_range = || format!("index {n} is out of range for a string of length {len}");
+    let wanted = resolve_index(*n, len).ok_or_else(out_of_range)?;
+    let found = s.chars().nth(wanted).ok_or_else(out_of_range)?;
+    Ok(found.to_string())
 }
 
 /// Validate a map key without copying it: it must be a string.
