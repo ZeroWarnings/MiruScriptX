@@ -1037,45 +1037,19 @@ impl Parser {
     }
 
     fn unary_operand(&mut self) -> Result<Expr, MiruError> {
-        match self.peek_kind() {
-            TokenKind::Minus => {
-                let op = self.advance();
-                let operand = self.unary()?;
-                Ok(Expr::new(
-                    ExprKind::Unary {
-                        op: UnaryOp::Negate,
-                        operand: Box::new(operand),
-                    },
-                    op.line,
-                    op.column,
-                ))
-            }
-            TokenKind::Bang => {
-                let op = self.advance();
-                let operand = self.unary()?;
-                Ok(Expr::new(
-                    ExprKind::Unary {
-                        op: UnaryOp::Not,
-                        operand: Box::new(operand),
-                    },
-                    op.line,
-                    op.column,
-                ))
-            }
-            TokenKind::Tilde => {
-                let op = self.advance();
-                let operand = self.unary()?;
-                Ok(Expr::new(
-                    ExprKind::Unary {
-                        op: UnaryOp::BitNot,
-                        operand: Box::new(operand),
-                    },
-                    op.line,
-                    op.column,
-                ))
-            }
-            _ => self.postfix(),
-        }
+        let op = match self.peek_kind() {
+            TokenKind::Minus => UnaryOp::Negate,
+            TokenKind::Bang => UnaryOp::Not,
+            TokenKind::Tilde => UnaryOp::BitNot,
+            _ => return self.postfix(),
+        };
+        let token = self.advance();
+        let operand = Box::new(self.unary()?);
+        Ok(Expr::new(
+            ExprKind::Unary { op, operand },
+            token.line,
+            token.column,
+        ))
     }
 
     fn postfix(&mut self) -> Result<Expr, MiruError> {
