@@ -300,6 +300,28 @@ fn a_comment_between_two_lines_survives_a_format() {
     assert!(tested > 500, "only {tested} generated programs parsed");
 }
 
+/// An `else` with nothing in it has no line of its own in the tree. So a comment
+/// above the next `else` must say which of the two it stands before.
+#[test]
+fn a_comment_above_an_else_does_not_go_into_an_empty_one() {
+    for source in [
+        "if a {\n  if b {\n    print(1)\n  } else {\n  }\n}\n// why\nelse {\n  print(2)\n}\n",
+        "if a {\n  match b {\n    1 {\n    }\n    else {\n    }\n  }\n}\n// why\nelse {\n}\n",
+        "match a {\n  1 {\n    if b {\n    } else {\n    }\n  }\n  // why\n  else {\n  }\n}\n",
+        // The same depth, and another statement.
+        "if a {\n} else {\n}\nif b {\n}\n// why\nelse {\n}\n",
+        "if a {\n  if b {\n  } else {\n  }\n}\nif c {\n  if d {\n  }\n  // why\n  else {\n  }\n}\n",
+        "if a {\n  if b {\n  } else {\n  }\n} else {\n  if c {\n  }\n  // why\n  else {\n  }\n  print(1)\n}\n",
+        "match a {\n  1 {\n    if b {\n    } else {\n    }\n  }\n  2 {\n    if c {\n    }\n    // why\n    else {\n    }\n  }\n}\n",
+    ] {
+        assert_eq!(
+            miruscriptx::format_source(source).as_deref(),
+            Ok(source),
+            "changed:\n{source}"
+        );
+    }
+}
+
 /// A chain of operators, calls, or keys nests to the left, one level for each
 /// step, and each function starts a new count. So the tree of this program is
 /// far taller than the limit on one expression.

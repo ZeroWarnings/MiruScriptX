@@ -26,10 +26,11 @@ pub struct Comment {
     /// True when the comment is alone on its line (a leading comment), false
     /// when it trails code on the same line.
     pub own_line: bool,
-    /// True when the next thing in the source is `else`. An `else` has no place
-    /// of its own in the AST, so without this a comment above one looks like a
-    /// comment on the first statement inside it.
-    pub before_else: bool,
+    /// How many braces are open at the `else` that comes next, when that is the
+    /// next thing in the source. An `else` has no place of its own in the AST,
+    /// so without this a comment above one looks like a comment on the first
+    /// statement inside it.
+    pub before_else: Option<usize>,
     /// The comment's text, without the leading `//`.
     pub text: String,
 }
@@ -52,6 +53,7 @@ pub fn format_program(program: &[Stmt], trivia: &Trivia) -> String {
         blank_before: &trivia.blank_before,
         blanked: HashSet::new(),
         last_blank: false,
+        next_line: usize::MAX,
     };
     printer.print_stmts(program, 0);
     printer.flush_remaining(0);
@@ -68,15 +70,30 @@ struct Printer<'a> {
     /// several statements (such as `fn f() { return 1 }`) blanks only once.
     blanked: HashSet<usize>,
     last_blank: bool,
+    /// The line of the statement or the arm that comes after the one being
+    /// printed, at any depth. A comment below it belongs to something later.
+    next_line: usize,
 }
 
 impl Printer<'_> {
     /// Print a run of statements, each preceded by any leading comments.
     fn print_stmts(&mut self, stmts: &[Stmt], indent: usize) {
-        for stmt in stmts {
+        let after = self.next_line;
+        for (index, stmt) in stmts.iter().enumerate() {
+            self.next_line = stmts.get(index + 1).map_or(after, |next| next.line);
             self.emit_leading(stmt.line, indent);
             self.print_stmt(stmt, indent);
         }
+        self.next_line = after;
+    }
+
+    /// Print a block that `next` follows before the statement is over: the
+    /// block of an `else`, or the next arm of a `match`.
+    fn print_block(&mut self, stmts: &[Stmt], next: Option<usize>, indent: usize) {
+        let after = self.next_line;
+        self.next_line = next.unwrap_or(after);
+        self.print_stmts(stmts, indent);
+        self.next_line = after;
     }
 
     fn print_stmt(&mut self, stmt: &Stmt, indent: usize) {
@@ -90,7 +107,7 @@ impl Printer<'_> {
                 let header = format!("if {} {{", fmt_expr(condition));
                 let header = self.attach_trailing(stmt.line, header);
                 self.push_line(indent, header);
-                self.print_stmts(then_branch, indent + 1);
+                self.print_block(then_branch, first_line(else_branch), indent + 1);
                 self.print_else(else_branch, indent);
             }
             StmtKind::While { condition, body } => {
@@ -120,14 +137,20 @@ impl Printer<'_> {
                 let header = format!("match {} {{", fmt_expr(subject));
                 let header = self.attach_trailing(stmt.line, header);
                 self.push_line(indent, header);
-                for arm in arms {
+                for (index, arm) in arms.iter().enumerate() {
                     match arm.cases.first() {
                         Some(case) => self.emit_leading(case.line, indent + 1),
                         None => self.emit_before_else(&arm.body, indent + 1),
                     }
                     let head = format!("{} {{", fmt_arm_head(&arm.cases, &arm.guard));
                     self.push_line(indent + 1, head);
-                    self.print_stmts(&arm.body, indent + 2);
+                    let next = arms
+                        .get(index + 1)
+                        .and_then(|next| match next.cases.first() {
+                            Some(case) => Some(case.line),
+                            None => next.body.first().map(|stmt| stmt.line),
+                        });
+                    self.print_block(&arm.body, next, indent + 2);
                     self.push_line(indent + 1, "}".to_string());
                 }
                 self.push_line(indent, "}".to_string());
@@ -158,7 +181,7 @@ impl Printer<'_> {
         // each arm would overflow the stack on a long chain.
         let mut rest = else_branch;
         while let Some(branch) = rest {
-            let opening = if self.comments_before_else(branch) > 0 {
+            let opening = if self.comments_before_else(branch, indent) > 0 {
                 self.push_line(indent, "}".to_string());
                 self.emit_before_else(branch, indent);
                 "else"
@@ -178,7 +201,7 @@ impl Printer<'_> {
                     let header = format!("{opening} if {} {{", fmt_expr(condition));
                     let header = self.attach_trailing(*line, header);
                     self.push_line(indent, header);
-                    self.print_stmts(then_branch, indent + 1);
+                    self.print_block(then_branch, first_line(else_branch), indent + 1);
                     rest = else_branch;
                 }
                 _ => {
@@ -204,7 +227,7 @@ impl Printer<'_> {
 
     /// Emit the comments that stand before the `else` whose block is `branch`.
     fn emit_before_else(&mut self, branch: &[Stmt], indent: usize) {
-        for _ in 0..self.comments_before_else(branch) {
+        for _ in 0..self.comments_before_else(branch, indent) {
             self.emit_next(indent);
         }
     }
@@ -214,16 +237,20 @@ impl Printer<'_> {
     ///
     /// Up to the last one marked as standing before an `else`, among those that
     /// come before the first statement of the block. A block that is empty sets
-    /// no such end, so there only an unbroken run of marked ones counts, and a
-    /// comment cannot be taken from an `else` further down.
-    fn comments_before_else(&self, branch: &[Stmt]) -> usize {
-        let end = branch.first().map(|stmt| stmt.line);
+    /// no such end, so there only an unbroken run of marked ones counts. It ends
+    /// at the next statement, and at a comment whose `else` is further out: each
+    /// level of indent is one open brace in the source, or more where
+    /// `else { if` became `else if`.
+    fn comments_before_else(&self, branch: &[Stmt], indent: usize) -> usize {
+        let first = branch.first().map(|stmt| stmt.line);
+        let end = first.unwrap_or(self.next_line);
         let waiting = self.comments[self.idx..].iter().take_while(|comment| {
-            comment.own_line && end.map_or(comment.before_else, |line| comment.line < line)
+            let here = comment.before_else.is_some_and(|depth| depth >= indent);
+            comment.own_line && comment.line < end && (first.is_some() || here)
         });
         waiting
             .enumerate()
-            .filter(|(_, comment)| comment.before_else)
+            .filter(|(_, comment)| comment.before_else.is_some())
             .last()
             .map_or(0, |(index, _)| index + 1)
     }
@@ -280,6 +307,11 @@ impl Printer<'_> {
         self.out.push('\n');
         self.last_blank = false;
     }
+}
+
+/// The line of the first statement in the block of an `else`, if it has one.
+fn first_line(else_branch: &Option<Vec<Stmt>>) -> Option<usize> {
+    Some(else_branch.as_ref()?.first()?.line)
 }
 
 /// The single statement in `branch`, when it is exactly one `if`. Used to detect
@@ -1030,7 +1062,7 @@ mod tests {
             comments: vec![Comment {
                 line: 2,
                 own_line: true,
-                before_else: false,
+                before_else: None,
                 text: " a note".to_string(),
             }],
             blank_before: HashSet::new(),
@@ -1092,7 +1124,7 @@ mod tests {
             comments: vec![Comment {
                 line: 1,
                 own_line: false,
-                before_else: false,
+                before_else: None,
                 text: " trailing".to_string(),
             }],
             blank_before: HashSet::new(),
@@ -1136,7 +1168,7 @@ mod tests {
             comments: vec![Comment {
                 line: 2,
                 own_line: true,
-                before_else: false,
+                before_else: None,
                 text: " inside".to_string(),
             }],
             blank_before: HashSet::new(),

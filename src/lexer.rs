@@ -169,8 +169,9 @@ impl Lexer {
             if !matches!(token.kind, TokenKind::Newline | TokenKind::Eof) {
                 self.note_content_line(token.line);
                 if token.kind == TokenKind::Else {
+                    let depth = self.group_stack.len();
                     for comment in &mut self.comments[self.comments_before_token..] {
-                        comment.before_else = comment.own_line;
+                        comment.before_else = comment.own_line.then_some(depth);
                     }
                 }
                 self.comments_before_token = self.comments.len();
@@ -263,7 +264,7 @@ impl Lexer {
                     self.comments.push(Comment {
                         line: comment_line,
                         own_line,
-                        before_else: false,
+                        before_else: None,
                         text,
                     });
                 }
