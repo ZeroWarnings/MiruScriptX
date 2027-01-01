@@ -9,82 +9,81 @@ use std::rc::Rc;
 
 use crate::globals::Globals;
 use crate::value::{
-    Ambient, AmbientFn, Builtin, BuiltinFn, Colour, HostBuiltin, HostFn, Input, NativeFn, Output,
-    System, SystemFn, Value,
+    Ambient, Builtin, Colour, HostBuiltin, HostFn, Input, NativeFn, Output, System, Value,
 };
 
 /// Register every builtin into a program's globals.
 pub fn register(globals: &mut Globals) {
-    define(globals, "print", print);
-    define(globals, "eprint", eprint);
-    define(globals, "exit", exit);
-    define(globals, "len", len);
-    define(globals, "push", push);
-    define(globals, "insert", insert);
-    define(globals, "str", to_str);
-    define(globals, "type", type_of);
-    define(globals, "is_error", is_error);
-    define(globals, "range", range);
-    define(globals, "keys", keys);
-    define(globals, "values", values);
-    define(globals, "has", has);
-    define(globals, "remove", remove);
-    define(globals, "upper", upper);
-    define(globals, "lower", lower);
-    define(globals, "ord", ord);
-    define(globals, "chr", chr);
-    define(globals, "repeat", repeat);
-    define(globals, "pad_left", pad_left);
-    define(globals, "pad_right", pad_right);
-    define(globals, "copy", copy);
-    define(globals, "trim", trim);
-    define(globals, "replace", replace);
-    define(globals, "split", split);
-    define(globals, "join", join);
-    define(globals, "contains", contains);
-    define(globals, "find", find);
-    define(globals, "starts_with", starts_with);
-    define(globals, "ends_with", ends_with);
-    define(globals, "pop", pop);
-    define(globals, "index_of", index_of);
-    define(globals, "slice", slice);
-    define(globals, "reverse", reverse);
-    define(globals, "abs", abs);
-    define(globals, "mod", modulo);
-    define(globals, "min", min);
-    define(globals, "max", max);
-    define(globals, "floor", floor);
-    define(globals, "ceil", ceil);
-    define(globals, "round", round);
-    define(globals, "sqrt", sqrt);
-    define(globals, "pow", pow);
-    define(globals, "pi", pi);
-    define(globals, "sin", sin);
-    define(globals, "cos", cos);
-    define(globals, "sum", sum);
-    define(globals, "product", product);
-    define(globals, "int", int);
-    define(globals, "float", float);
-    define(globals, "input", input);
-    define_system(globals, "read_file", read_file);
-    define_system(globals, "write_file", write_file);
-    define_system(globals, "file_exists", file_exists);
-    define_system(globals, "args", args);
-    define_ambient(globals, "now", now);
-    define_ambient(globals, "sleep", sleep);
-    define_ambient(globals, "random", random);
-    define_ambient(globals, "random_int", random_int);
-    define_ambient(globals, "seed", seed);
-    define_ambient(globals, "read_key", read_key);
-    define_ambient(globals, "key_ready", key_ready);
-    define_ambient(globals, "clear", clear);
-    define_ambient(globals, "move_to", move_to);
-    define_ambient(globals, "hide_cursor", hide_cursor);
-    define_ambient(globals, "show_cursor", show_cursor);
-    define_ambient(globals, "term_size", term_size);
-    define_ambient(globals, "set_colour", set_colour);
-    define_ambient(globals, "set_background", set_background);
-    define_ambient(globals, "reset_colour", reset_colour);
+    define(globals, "print", NativeFn::Plain(print));
+    define(globals, "eprint", NativeFn::Plain(eprint));
+    define(globals, "exit", NativeFn::Plain(exit));
+    define(globals, "len", NativeFn::Plain(len));
+    define(globals, "push", NativeFn::Plain(push));
+    define(globals, "insert", NativeFn::Plain(insert));
+    define(globals, "str", NativeFn::Plain(to_str));
+    define(globals, "type", NativeFn::Plain(type_of));
+    define(globals, "is_error", NativeFn::Plain(is_error));
+    define(globals, "range", NativeFn::Plain(range));
+    define(globals, "keys", NativeFn::Plain(keys));
+    define(globals, "values", NativeFn::Plain(values));
+    define(globals, "has", NativeFn::Plain(has));
+    define(globals, "remove", NativeFn::Plain(remove));
+    define(globals, "upper", NativeFn::Plain(upper));
+    define(globals, "lower", NativeFn::Plain(lower));
+    define(globals, "ord", NativeFn::Plain(ord));
+    define(globals, "chr", NativeFn::Plain(chr));
+    define(globals, "repeat", NativeFn::Plain(repeat));
+    define(globals, "pad_left", NativeFn::Plain(pad_left));
+    define(globals, "pad_right", NativeFn::Plain(pad_right));
+    define(globals, "copy", NativeFn::Plain(copy));
+    define(globals, "trim", NativeFn::Plain(trim));
+    define(globals, "replace", NativeFn::Plain(replace));
+    define(globals, "split", NativeFn::Plain(split));
+    define(globals, "join", NativeFn::Plain(join));
+    define(globals, "contains", NativeFn::Plain(contains));
+    define(globals, "find", NativeFn::Plain(find));
+    define(globals, "starts_with", NativeFn::Plain(starts_with));
+    define(globals, "ends_with", NativeFn::Plain(ends_with));
+    define(globals, "pop", NativeFn::Plain(pop));
+    define(globals, "index_of", NativeFn::Plain(index_of));
+    define(globals, "slice", NativeFn::Plain(slice));
+    define(globals, "reverse", NativeFn::Plain(reverse));
+    define(globals, "abs", NativeFn::Plain(abs));
+    define(globals, "mod", NativeFn::Plain(modulo));
+    define(globals, "min", NativeFn::Plain(min));
+    define(globals, "max", NativeFn::Plain(max));
+    define(globals, "floor", NativeFn::Plain(floor));
+    define(globals, "ceil", NativeFn::Plain(ceil));
+    define(globals, "round", NativeFn::Plain(round));
+    define(globals, "sqrt", NativeFn::Plain(sqrt));
+    define(globals, "pow", NativeFn::Plain(pow));
+    define(globals, "pi", NativeFn::Plain(pi));
+    define(globals, "sin", NativeFn::Plain(sin));
+    define(globals, "cos", NativeFn::Plain(cos));
+    define(globals, "sum", NativeFn::Plain(sum));
+    define(globals, "product", NativeFn::Plain(product));
+    define(globals, "int", NativeFn::Plain(int));
+    define(globals, "float", NativeFn::Plain(float));
+    define(globals, "input", NativeFn::Plain(input));
+    define(globals, "read_file", NativeFn::System(read_file));
+    define(globals, "write_file", NativeFn::System(write_file));
+    define(globals, "file_exists", NativeFn::System(file_exists));
+    define(globals, "args", NativeFn::System(args));
+    define(globals, "now", NativeFn::Ambient(now));
+    define(globals, "sleep", NativeFn::Ambient(sleep));
+    define(globals, "random", NativeFn::Ambient(random));
+    define(globals, "random_int", NativeFn::Ambient(random_int));
+    define(globals, "seed", NativeFn::Ambient(seed));
+    define(globals, "read_key", NativeFn::Ambient(read_key));
+    define(globals, "key_ready", NativeFn::Ambient(key_ready));
+    define(globals, "clear", NativeFn::Ambient(clear));
+    define(globals, "move_to", NativeFn::Ambient(move_to));
+    define(globals, "hide_cursor", NativeFn::Ambient(hide_cursor));
+    define(globals, "show_cursor", NativeFn::Ambient(show_cursor));
+    define(globals, "term_size", NativeFn::Ambient(term_size));
+    define(globals, "set_colour", NativeFn::Ambient(set_colour));
+    define(globals, "set_background", NativeFn::Ambient(set_background));
+    define(globals, "reset_colour", NativeFn::Ambient(reset_colour));
     define_host(globals, "sort", sort);
     define_host(globals, "map", map);
     define_host(globals, "filter", filter);
@@ -102,36 +101,12 @@ pub fn accepts_error(name: &str) -> bool {
     matches!(name, "type" | "is_error")
 }
 
-fn define(globals: &mut Globals, name: &'static str, func: BuiltinFn) {
+/// Register a builtin under its name. The kind of [`NativeFn`] says what the
+/// builtin is handed when a program calls it, and nothing else differs.
+fn define(globals: &mut Globals, name: &'static str, func: NativeFn) {
     let slot = globals
         .slot_for_builtin(name)
         .expect("room for the builtins");
-    let func = NativeFn::Plain(func);
-    globals.define(slot, Value::Builtin(Builtin { name, func }));
-}
-
-/// Register a builtin that needs the host's file system or command line.
-///
-/// Called like any other builtin, and differing only in what it is handed,
-/// which is why it is a kind of [`NativeFn`] rather than a kind of [`Value`].
-fn define_system(globals: &mut Globals, name: &'static str, func: SystemFn) {
-    let slot = globals
-        .slot_for_builtin(name)
-        .expect("room for the builtins");
-    let func = NativeFn::System(func);
-    globals.define(slot, Value::Builtin(Builtin { name, func }));
-}
-
-/// Register a builtin that reads something its arguments do not contain: the
-/// clock, or the random number generator.
-///
-/// Called like any other builtin, as [`define_system`] is, and separate for the
-/// same reason: what it is handed differs, and nothing else does.
-fn define_ambient(globals: &mut Globals, name: &'static str, func: AmbientFn) {
-    let slot = globals
-        .slot_for_builtin(name)
-        .expect("room for the builtins");
-    let func = NativeFn::Ambient(func);
     globals.define(slot, Value::Builtin(Builtin { name, func }));
 }
 
@@ -2067,16 +2042,13 @@ impl Args {
     ///
     /// This is the last per-element heap allocation left in the engine, and it
     /// only happens when a *builtin* is the callback, as in `map(xs, abs)`.
-    /// Removing it means changing [`BuiltinFn`] for the fifty-one builtins
-    /// registered with `define`, several of which move values out of the vector
-    /// they are handed, which is a larger change than it looks and is left for
-    /// later.
-    ///
-    /// Fifty-one is the count of `define` calls, not the count of builtins.
-    /// The two were the same figure until 1.1 and are not any more: there are
-    /// seventy-four builtins, of which four take a `SystemFn`, fifteen take an
-    /// `AmbientFn`, and four take a `HostFn`, and none of those twenty-three
-    /// would be touched by such a change.
+    /// Removing it means changing [`crate::value::BuiltinFn`] for the
+    /// fifty-one builtins that [`register`] names as a [`NativeFn::Plain`].
+    /// Several of those move values out of the vector they are handed. The
+    /// other twenty-three of the seventy-four builtins take a different
+    /// signature, and such a change does not touch them: four are a
+    /// [`NativeFn::System`], fifteen a [`NativeFn::Ambient`], and four a
+    /// [`HostFn`].
     pub fn into_vec(self) -> Vec<Value> {
         match self {
             Args::One(a) => vec![a],
@@ -3238,18 +3210,10 @@ mod count {
     /// Hold the kind counts to the numbers written in prose about them.
     ///
     /// There is no single "number of builtins" that every sentence means. A
-    /// claim about `BuiltinFn` counts the `define` calls, a claim about the
-    /// caught-error guard counts everything reaching `call_native`, and a claim
-    /// about the language counts all of them. Those were one figure until 1.1
-    /// and are three now.
-    ///
-    /// 1.5 shows how little they move together: it added a builtin and the
-    /// first of those three did not change, because `now` is not a `define`.
-    ///
-    /// This was nearly the cause of real damage: two comments saying
-    /// "thirty-seven" were read as stale and lined up to be "corrected" to
-    /// forty-four, which would have made two right sentences wrong. Counting
-    /// first is what caught it, so the count is a test now.
+    /// claim about `BuiltinFn` counts one kind of [`NativeFn`], a claim about
+    /// the caught-error guard counts everything reaching `call_native`, and a
+    /// claim about the language counts all of them. They do not move together,
+    /// so a sentence that looks out of date can be right.
     ///
     /// **When this fails, go and read the comments named below.** One of them
     /// has just become false. Changing the number here without reading them is
