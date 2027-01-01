@@ -77,6 +77,10 @@ reads the tokens.
 The source text is a sequence of Unicode characters in UTF-8. Positions in an
 error message are in characters, not in bytes.
 
+Some editors put a byte order mark (`U+FEFF`) at the start of a file. The lexer
+ignores one there. It is an error in any other position, except in a string or
+in a comment.
+
 ### 2.2 Comments
 
 A comment starts with `//`. A comment continues to the end of the line. There
