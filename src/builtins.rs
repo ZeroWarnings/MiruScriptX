@@ -957,8 +957,8 @@ fn contains(
     }
 }
 
-/// `find(s, sub)` returns the character index of the first `sub` in `s`, or -1
-/// when it is not present.
+/// `find(s, sub)` returns the character index of the first `sub` in `s`, or
+/// `nil` when it is not present.
 fn find(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Result<Value, String> {
     check_arity("find", &args, 2)?;
     match (&args[0], &args[1]) {
@@ -1029,7 +1029,7 @@ fn pop(_out: &mut dyn Output, _input: &mut dyn Input, args: Vec<Value>) -> Resul
 }
 
 /// `index_of(array, value)` returns the index of the first element equal to
-/// `value`, or -1 when there is none.
+/// `value`, or `nil` when there is none.
 fn index_of(
     _out: &mut dyn Output,
     _input: &mut dyn Input,

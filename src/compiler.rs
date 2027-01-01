@@ -1209,8 +1209,9 @@ impl<'g> Compiler<'g> {
         Ok(())
     }
 
-    /// Add a value to the constant pool, returning its one-byte index. A chunk
-    /// holds at most 256 constants, since the index is a single byte.
+    /// Add a value to the constant pool, returning its two-byte index. A chunk
+    /// holds at most 65536 constants. The first 256 fit the one-byte form that
+    /// [`Compiler::constant`] prefers.
     fn constant_index(
         &mut self,
         value: Value,

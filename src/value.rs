@@ -807,9 +807,8 @@ pub enum Value {
     /// one prints exactly what the terminal would have printed had it never
     /// been caught, position and call trace and all.
     ///
-    /// Nothing constructs one yet. The variant lands before `try` does so that
-    /// every path which consumes a value has already been taught what to do
-    /// with it.
+    /// `try` makes one. Every path that consumes a value has to say what it
+    /// does with it.
     Error(Rc<crate::MiruError>),
 }
 

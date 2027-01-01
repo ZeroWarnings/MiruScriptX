@@ -237,11 +237,11 @@ pub struct Expr {
     pub column: usize,
     /// How many levels this expression holds, counting itself. A literal is 1.
     ///
-    /// The compiler, the formatter, and the code that releases the tree all
-    /// walk it by recursion, so a tall tree overflows the Rust stack and aborts
-    /// the process. The parser refuses to build one, and this is the figure it
-    /// tests. It is kept on the node because it cannot be recovered later
-    /// without the recursive walk that it exists to make safe.
+    /// The formatter and the migration walk it by recursion, so a tall tree
+    /// overflows the Rust stack and aborts the process. The parser refuses to
+    /// build one, and this is the figure it tests. It is kept on the node
+    /// because it cannot be recovered later without the recursive walk that it
+    /// exists to make safe.
     pub height: usize,
 }
 
