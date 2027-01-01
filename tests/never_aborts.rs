@@ -73,7 +73,7 @@ fn program(rng: &mut Rng) -> String {
     let width = *rng.pick(&[0, 1, 3, 60000]);
     let count = *rng.pick(&[1, 10, 5000, 200000]);
 
-    match rng.below(15) {
+    match rng.below(16) {
         // Nesting the parser descends through.
         0 => format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
         1 => format!("{}1{}", "(".repeat(depth), ")".repeat(depth)),
@@ -104,6 +104,8 @@ fn program(rng: &mut Rng) -> String {
             "let x = 0\nif x == 1 {{ }}{}",
             " else if x == 2 { }".repeat(depth)
         ),
+        // An interpolated string, which is a sum with no operator to see.
+        14 => format!("let a = 1\nlen(f\"{}\")", "{a}".repeat(depth)),
         // Nested function literals, where two separate limits have to meet.
         _ => {
             let mut source = String::from("0");
@@ -194,6 +196,9 @@ fn the_known_failures_are_within_reach_of_the_generator() {
             "let x = 0\nif x == 1 {{ }}{}",
             " else if x == 2 { }".repeat(200_000)
         ),
+        // An interpolated string became a tree with one level for each part,
+        // which the limit on the length of an expression did not see.
+        format!("let a = 1\nlen(f\"{}\")", "{a}".repeat(100_000)),
     ];
 
     for (n, source) in known.iter().enumerate() {

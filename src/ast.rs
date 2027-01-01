@@ -257,6 +257,24 @@ impl Expr {
     }
 }
 
+impl Expr {
+    /// The operand this expression applies itself to: the left side of an
+    /// operator, the function of a call, or the value that is indexed.
+    ///
+    /// A chain such as `a + b + c` or `a[0][1]` nests through this one place,
+    /// one level for each step, and the parser builds it with a loop. So the
+    /// code that walks it must be a loop as well, or a long chain uses one Rust
+    /// frame for each step.
+    pub fn first_operand(&self) -> Option<&Expr> {
+        match &self.kind {
+            ExprKind::Binary { left, .. } | ExprKind::Logical { left, .. } => Some(left),
+            ExprKind::Call { callee, .. } => Some(callee),
+            ExprKind::Index { target, .. } | ExprKind::Field { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+}
+
 /// Two expressions are equal when their kinds match; positions are ignored so
 /// tests can compare tree shape without tracking every line and column. The
 /// height follows from the kind, so it needs no separate test.

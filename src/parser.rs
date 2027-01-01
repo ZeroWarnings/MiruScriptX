@@ -1448,10 +1448,10 @@ impl Parser {
     }
 }
 
-/// Build the expression an `f"..."` literal stands for.
+/// The expressions an `f"..."` literal stands for, in order and never empty.
 ///
-/// The parts are joined with `+`, and each name becomes `str(name)` so that a
-/// number, a boolean, or an array renders the way `print` would show it.
+/// The compiler joins them with `+`, and each name becomes `str(name)` so that
+/// a number, a boolean, or an array renders the way `print` would show it.
 ///
 /// **Each name keeps the position the lexer gave it**, which is the point of
 /// carrying the parts this far. An unknown name inside the literal reports at
@@ -1460,47 +1460,32 @@ impl Parser {
 ///
 /// `str` is looked up as an ordinary name. A program that defines its own
 /// `str` gets its own, exactly as it does for every other builtin it shadows.
-pub(crate) fn fstring_expr(parts: &[FStringPart], line: usize, column: usize) -> Expr {
-    let mut joined: Option<Expr> = None;
-    for part in parts {
-        let piece = match part.clone() {
-            FStringPart::Text(text) => Expr::new(ExprKind::Str(text), line, column),
-            FStringPart::Name {
-                name,
-                line: name_line,
-                column: name_column,
-            } => Expr::new(
+pub(crate) fn fstring_pieces(
+    parts: &[FStringPart],
+    line: usize,
+    column: usize,
+) -> impl Iterator<Item = Expr> + '_ {
+    // `f""` has no parts at all, and is the empty string.
+    let empty = parts
+        .is_empty()
+        .then(|| Expr::new(ExprKind::Str(String::new()), line, column));
+    let pieces = parts.iter().map(move |part| match part {
+        FStringPart::Text(text) => Expr::new(ExprKind::Str(text.clone()), line, column),
+        FStringPart::Name { name, line, column } => {
+            let (line, column) = (*line, *column);
+            let identifier =
+                |name: &str| Expr::new(ExprKind::Identifier(name.to_string()), line, column);
+            Expr::new(
                 ExprKind::Call {
-                    callee: Box::new(Expr::new(
-                        ExprKind::Identifier("str".to_string()),
-                        name_line,
-                        name_column,
-                    )),
-                    arguments: vec![Expr::new(
-                        ExprKind::Identifier(name),
-                        name_line,
-                        name_column,
-                    )],
-                },
-                name_line,
-                name_column,
-            ),
-        };
-        joined = Some(match joined {
-            None => piece,
-            Some(left) => Expr::new(
-                ExprKind::Binary {
-                    op: BinaryOp::Add,
-                    left: Box::new(left),
-                    right: Box::new(piece),
+                    callee: Box::new(identifier("str")),
+                    arguments: vec![identifier(name)],
                 },
                 line,
                 column,
-            ),
-        });
-    }
-    // `f""` is the empty string, which falls out of having no parts at all.
-    joined.unwrap_or_else(|| Expr::new(ExprKind::Str(String::new()), line, column))
+            )
+        }
+    });
+    empty.into_iter().chain(pieces)
 }
 
 #[cfg(test)]

@@ -934,17 +934,159 @@ impl<'g> Compiler<'g> {
         Ok(())
     }
 
+    /// Compile an expression, which leaves its value on the stack.
+    ///
+    /// **The left side is a loop and not recursion.** `a + b + c`, `a[0][1]`,
+    /// and `a.b.c` nest to the left, one level for each step, and a long one
+    /// would use one Rust frame for each level. So this goes down to the
+    /// leftmost operand first, and then adds each step on the way back.
     fn expression(&mut self, expr: &Expr) -> Result<(), MiruError> {
-        let line = expr.line;
-        let column = expr.column;
-        // An operator applied to literals is computed here rather than every
-        // time the program runs. Only compound expressions are worth folding: a
-        // bare literal already compiles to a single instruction.
-        if matches!(expr.kind, ExprKind::Unary { .. } | ExprKind::Binary { .. }) {
-            if let Some(value) = fold(expr) {
-                return self.emit_value(value, line, column);
+        let mut steps = Vec::new();
+        let mut first = expr;
+        while let Some(left) = first.first_operand() {
+            steps.push(first);
+            first = left;
+        }
+        let mut left = self.operand(first)?;
+        for step in steps.into_iter().rev() {
+            left = match &step.kind {
+                ExprKind::Binary { op, right, .. } => {
+                    self.binary(left, *op, right, step.line, step.column)?
+                }
+                _ => {
+                    self.emit_operand(left)?;
+                    self.step(step)?;
+                    Operand::OnStack
+                }
+            };
+        }
+        self.emit_operand(left)
+    }
+
+    /// Start an expression: compute its first operand here if it is made only
+    /// of literals, and emit the code for it if not.
+    fn operand(&mut self, expr: &Expr) -> Result<Operand, MiruError> {
+        if let Some(value) = fold(expr) {
+            return Ok(Operand::Known(value, expr.line, expr.column));
+        }
+        self.first_operand(expr)?;
+        Ok(Operand::OnStack)
+    }
+
+    /// Put a value that is still only known to the compiler on the stack.
+    fn emit_operand(&mut self, operand: Operand) -> Result<(), MiruError> {
+        match operand {
+            Operand::Known(value, line, column) => self.emit_value(value, line, column),
+            Operand::OnStack => Ok(()),
+        }
+    }
+
+    /// Apply `op` to the value so far and to `right`.
+    ///
+    /// An operator applied to literals is computed here rather than every time
+    /// the program runs, and the result stays known for the next operator.
+    fn binary(
+        &mut self,
+        left: Operand,
+        op: BinaryOp,
+        right: &Expr,
+        line: usize,
+        column: usize,
+    ) -> Result<Operand, MiruError> {
+        let known = fold(right);
+        if let (Operand::Known(left, ..), Some(right)) = (&left, &known) {
+            if let Ok(value) = crate::ops::binary(op, left.clone(), right.clone()) {
+                return Ok(Operand::Known(value, line, column));
             }
         }
+        self.emit_operand(left)?;
+        // A constant on the right is the shape most operators in real
+        // code have: `i < 20000`, `x + 1`, `n * 2`. Folding has already
+        // dealt with the case where both sides are known, so what is
+        // left is a computed value against a fixed one. Carrying that
+        // constant as an operand of the operator costs the same three
+        // bytes as loading it separately, but is one instruction rather
+        // than two and never puts it on the stack.
+        // BinaryConst carries the index in one byte. Past that the pair
+        // is emitted unfused rather than widening the instruction for
+        // every program that never reaches so many constants.
+        let fused = match known.filter(fusable_operand) {
+            Some(value) => {
+                let index = self.constant_index(value, line, column)?;
+                u8::try_from(index).ok()
+            }
+            None => None,
+        };
+        match fused {
+            Some(index) => {
+                self.chunk.write_op(OpCode::BinaryConst, line, column);
+                self.chunk.write(binary_opcode(op) as u8, line, column);
+                self.chunk.write(index, line, column);
+            }
+            None => {
+                self.expression(right)?;
+                self.chunk.write_op(binary_opcode(op), line, column);
+            }
+        }
+        Ok(Operand::OnStack)
+    }
+
+    /// Compile the part of a step that comes after its first operand, which is
+    /// already on the stack.
+    fn step(&mut self, expr: &Expr) -> Result<(), MiruError> {
+        let line = expr.line;
+        let column = expr.column;
+        match &expr.kind {
+            ExprKind::Field { target, name } => {
+                // The name is an ordinary constant rather than an operand, so a
+                // file with many distinct field names gets ConstantLong instead
+                // of a cap at 256.
+                self.constant(Value::Str(Rc::new(name.clone())), line, column)?;
+                // The opcode carries the field's position and its operand byte
+                // the target's, so a missing field points at the name and
+                // "cannot read a field" points at the thing that has none.
+                self.chunk.write_op(OpCode::GetField, line, column);
+                self.chunk.write(0, target.line, target.column);
+            }
+            ExprKind::Index { target, index } => {
+                self.expression(index)?;
+                // The opcode carries the index's position and its operand byte
+                // the target's, so each index error points at the part at fault.
+                self.chunk.write_op(OpCode::Index, index.line, index.column);
+                self.chunk.write(0, target.line, target.column);
+            }
+            ExprKind::Logical { op, right, .. } => {
+                // MiruScriptX's && and || yield a bool, and short-circuit: the
+                // right side is skipped when the left already decides the result.
+                self.chunk.write_op(OpCode::Truthy, line, column);
+                let short_circuit = match op {
+                    LogicalOp::And => OpCode::JumpIfFalse,
+                    LogicalOp::Or => OpCode::JumpIfTrue,
+                };
+                let jump = self.emit_jump(short_circuit, line, column);
+                self.chunk.write_op(OpCode::Pop, line, column);
+                self.expression(right)?;
+                self.chunk.write_op(OpCode::Truthy, line, column);
+                self.patch_jump(jump, line, column)?;
+            }
+            ExprKind::Call { arguments, .. } => {
+                let argcount = u8::try_from(arguments.len())
+                    .map_err(|_| MiruError::with_column(line, column, "too many call arguments"))?;
+                for argument in arguments {
+                    self.expression(argument)?;
+                }
+                self.chunk.write_op(OpCode::Call, line, column);
+                self.chunk.write(argcount, line, column);
+            }
+            _ => unreachable!("`first_operand` names each kind that has a step"),
+        }
+        Ok(())
+    }
+
+    /// Compile an expression that has no operand to its left.
+    fn first_operand(&mut self, expr: &Expr) -> Result<(), MiruError> {
+        let line = expr.line;
+        let column = expr.column;
         match &expr.kind {
             // The statement form's shape, with the two `Pop`s that discard each
             // arm's value removed: here each arm is the value, and both paths
@@ -1012,26 +1154,6 @@ impl<'g> Compiler<'g> {
                 self.chunk.write_op(OpCode::Map, line, column);
                 self.write_u16(count, line, column);
             }
-            ExprKind::Field { target, name } => {
-                self.expression(target)?;
-                // The name is an ordinary constant rather than an operand, so a
-                // file with many distinct field names gets ConstantLong instead
-                // of a cap at 256.
-                self.constant(Value::Str(Rc::new(name.clone())), line, column)?;
-                // The opcode carries the field's position and its operand byte
-                // the target's, so a missing field points at the name and
-                // "cannot read a field" points at the thing that has none.
-                self.chunk.write_op(OpCode::GetField, line, column);
-                self.chunk.write(0, target.line, target.column);
-            }
-            ExprKind::Index { target, index } => {
-                self.expression(target)?;
-                self.expression(index)?;
-                // The opcode carries the index's position and its operand byte
-                // the target's, so each index error points at the part at fault.
-                self.chunk.write_op(OpCode::Index, index.line, index.column);
-                self.chunk.write(0, target.line, target.column);
-            }
             ExprKind::Identifier(name) => {
                 if let Some(slot) = self.resolve_local(name) {
                     self.local_access(OpCode::GetLocal, OpCode::GetLocalLong, slot, line, column);
@@ -1053,67 +1175,32 @@ impl<'g> Compiler<'g> {
             }
             // Expanded here rather than in the parser, so `miru fmt` still
             // sees an f-string and prints one back. The expansion is the
-            // parser's `fstring_expr`, which is the single place that decides
-            // what an f-string means.
+            // parser's `fstring_pieces`, which is the single place that decides
+            // what an f-string means. The pieces are joined here one after the
+            // other, because a tree of them would be as tall as the literal is
+            // long.
             ExprKind::FString(parts) => {
-                let expanded = crate::parser::fstring_expr(parts, line, column);
-                self.expression(&expanded)?;
-            }
-            ExprKind::Binary { op, left, right } => {
-                self.expression(left)?;
-                // A constant on the right is the shape most operators in real
-                // code have: `i < 20000`, `x + 1`, `n * 2`. Folding has already
-                // dealt with the case where both sides are known, so what is
-                // left is a computed value against a fixed one. Carrying that
-                // constant as an operand of the operator costs the same three
-                // bytes as loading it separately, but is one instruction rather
-                // than two and never puts it on the stack.
-                // BinaryConst carries the index in one byte. Past that the pair
-                // is emitted unfused rather than widening the instruction for
-                // every program that never reaches so many constants.
-                let fused = match fold(right).filter(fusable_operand) {
-                    Some(value) => {
-                        let index = self.constant_index(value, line, column)?;
-                        u8::try_from(index).ok()
-                    }
-                    None => None,
-                };
-                match fused {
-                    Some(index) => {
-                        self.chunk.write_op(OpCode::BinaryConst, line, column);
-                        self.chunk.write(binary_opcode(*op) as u8, line, column);
-                        self.chunk.write(index, line, column);
-                    }
+                let mut pieces = crate::parser::fstring_pieces(parts, line, column);
+                let first = pieces.next().expect("an f-string has one piece or more");
+                // A name is a call, which has a first operand of its own.
+                let mut left = match fold(&first) {
+                    Some(value) => Operand::Known(value, line, column),
                     None => {
-                        self.expression(right)?;
-                        self.chunk.write_op(binary_opcode(*op), line, column);
+                        self.expression(&first)?;
+                        Operand::OnStack
                     }
-                }
-            }
-            ExprKind::Logical { op, left, right } => {
-                // MiruScriptX's && and || yield a bool, and short-circuit: the
-                // right side is skipped when the left already decides the result.
-                self.expression(left)?;
-                self.chunk.write_op(OpCode::Truthy, line, column);
-                let short_circuit = match op {
-                    LogicalOp::And => OpCode::JumpIfFalse,
-                    LogicalOp::Or => OpCode::JumpIfTrue,
                 };
-                let jump = self.emit_jump(short_circuit, line, column);
-                self.chunk.write_op(OpCode::Pop, line, column);
-                self.expression(right)?;
-                self.chunk.write_op(OpCode::Truthy, line, column);
-                self.patch_jump(jump, line, column)?;
-            }
-            ExprKind::Call { callee, arguments } => {
-                self.expression(callee)?;
-                let argcount = u8::try_from(arguments.len())
-                    .map_err(|_| MiruError::with_column(line, column, "too many call arguments"))?;
-                for argument in arguments {
-                    self.expression(argument)?;
+                for piece in pieces {
+                    left = self.binary(left, BinaryOp::Add, &piece, line, column)?;
                 }
-                self.chunk.write_op(OpCode::Call, line, column);
-                self.chunk.write(argcount, line, column);
+                self.emit_operand(left)?;
+            }
+            ExprKind::Binary { .. }
+            | ExprKind::Logical { .. }
+            | ExprKind::Call { .. }
+            | ExprKind::Index { .. }
+            | ExprKind::Field { .. } => {
+                unreachable!("`expression` goes down to the first operand")
             }
             ExprKind::Function { params, body } => {
                 self.function(None, params, body, line, column)?;
@@ -1256,6 +1343,15 @@ impl<'g> Compiler<'g> {
         self.chunk.write((value >> 8) as u8, line, column);
         self.chunk.write((value & 0xff) as u8, line, column);
     }
+}
+
+/// The left side of an operator while its expression is compiled.
+enum Operand {
+    /// Made only of literals so far. The code to load it is not written yet,
+    /// and this is the position it will carry.
+    Known(Value, usize, usize),
+    /// The code that leaves it on the stack is written.
+    OnStack,
 }
 
 /// Try to evaluate an expression at compile time.

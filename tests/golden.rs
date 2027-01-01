@@ -3119,6 +3119,54 @@ fn a_long_else_if_chain_compiles() {
     });
 }
 
+/// The limit on the length of an expression has to be the limit that stops a
+/// program. Each of these is below it, and a compiler that used one Rust frame
+/// for each step ran out of stack first in a debug build.
+#[test]
+fn an_expression_just_below_the_length_limit_compiles() {
+    with_interpreter_stack(|| {
+        let steps = miruscriptx::parser::Parser::MAX_HEIGHT - 10;
+        for (source, expected) in [
+            (
+                format!("let a = 1\na{}", " + a".repeat(steps)),
+                format!("ok {}", steps + 1),
+            ),
+            // Literals are added up by the compiler, and only as far as the
+            // first value that it does not know.
+            (
+                format!("let a = 1\n1{} + a", " + 1".repeat(steps)),
+                format!("ok {}", steps + 2),
+            ),
+            (
+                format!("let a = true\na{}", " && a".repeat(steps)),
+                "ok true".to_string(),
+            ),
+            (
+                format!("let a = []\npush(a, a)\nlen(a{})", "[0]".repeat(steps)),
+                "ok 1".to_string(),
+            ),
+            (
+                format!("let m = {{}}\nm.a = m\nlen(m{})", ".a".repeat(steps)),
+                "ok 1".to_string(),
+            ),
+            (
+                format!("fn f() {{ return f }}\ntype(f{})", "()".repeat(steps)),
+                "ok \"function\"".to_string(),
+            ),
+        ] {
+            assert_eq!(
+                outcome(&source),
+                expected,
+                "source begins: {:?}",
+                &source[..40]
+            );
+        }
+        // An interpolated string is one literal, so it has no limit.
+        let source = format!("let a = 1\nlen(f\"{}\")", "{a}-".repeat(50_000));
+        assert_eq!(outcome(&source), "ok 100000");
+    });
+}
+
 /// The limits exist to keep a 1.0 program working, not only to stop an abort.
 ///
 /// 1.0 had no limit, so anything that fitted the stack parsed. The first attempt
