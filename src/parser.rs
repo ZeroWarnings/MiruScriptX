@@ -609,54 +609,28 @@ impl Parser {
     }
 
     fn expr_or_assign_statement(&mut self, line: usize) -> Result<Stmt, MiruError> {
-        let expr = self.expression()?;
-        if self.check(&TokenKind::Assign) {
-            self.advance(); // '='
-            match &expr.kind {
-                ExprKind::Identifier(_) | ExprKind::Index { .. } | ExprKind::Field { .. } => {}
-                _ => {
-                    return Err(MiruError::with_column(
-                        expr.line,
-                        expr.column,
-                        "invalid assignment target (only variables, elements, and fields can be assigned to)",
-                    ));
-                }
-            }
-            let value = self.expression()?;
-            Ok(Stmt::new(
-                StmtKind::Assign {
-                    target: expr,
-                    value,
-                },
-                line,
-            ))
-        } else if let Some(op) = self.compound_assign_op() {
-            self.advance(); // the compound operator
-                            // The same targets a plain assignment accepts, and the same words
-                            // when it is not one of them: `x + 1 += 2` is wrong for the reason
-                            // `x + 1 = 2` is wrong, and should not read as a different mistake.
-            match &expr.kind {
-                ExprKind::Identifier(_) | ExprKind::Index { .. } | ExprKind::Field { .. } => {}
-                _ => {
-                    return Err(MiruError::with_column(
-                        expr.line,
-                        expr.column,
-                        "invalid assignment target (only variables, elements, and fields can be assigned to)",
-                    ));
-                }
-            }
-            let value = self.expression()?;
-            Ok(Stmt::new(
-                StmtKind::CompoundAssign {
-                    target: expr,
-                    op,
-                    value,
-                },
-                line,
-            ))
-        } else {
-            Ok(Stmt::new(StmtKind::Expr(expr), line))
+        let target = self.expression()?;
+        let op = self.compound_assign_op();
+        if op.is_none() && !self.check(&TokenKind::Assign) {
+            return Ok(Stmt::new(StmtKind::Expr(target), line));
         }
+        self.advance(); // '=' or the compound operator
+        if !matches!(
+            target.kind,
+            ExprKind::Identifier(_) | ExprKind::Index { .. } | ExprKind::Field { .. }
+        ) {
+            return Err(MiruError::with_column(
+                target.line,
+                target.column,
+                "invalid assignment target (only variables, elements, and fields can be assigned to)",
+            ));
+        }
+        let value = self.expression()?;
+        let kind = match op {
+            Some(op) => StmtKind::CompoundAssign { target, op, value },
+            None => StmtKind::Assign { target, value },
+        };
+        Ok(Stmt::new(kind, line))
     }
 
     /// The operator a compound assignment applies, if the next token is one.
