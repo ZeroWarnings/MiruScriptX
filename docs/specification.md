@@ -945,7 +945,8 @@ A function that reaches its end without a `return` gives `nil`.
 
 A function can call itself by its name, at the top level and inside a block.
 Inside a block, a function can use its own name and the names that come before
-it. At the top level, a function can also use a name that the file makes later.
+it in the block. Each function can also use a name that the file makes later at
+the top level.
 
 ```
 fn outer(n) {
