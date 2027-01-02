@@ -422,6 +422,24 @@ them:
   nothing. The order that works is: merge to `main`, dispatch to prove all five
   platforms build and run without publishing, and only then push the tag.
 
+## 2.2: angles, bits, colour, and a program that cannot hurt its terminal
+
+Shipped. The builtins for angles and colour and the bitwise operators came from
+requests. The rest is the result of one search for faults in the full project.
+
+- **A `match` can hold a `let` and can be part of a larger expression.** Both
+  gave a wrong value before. The random programs of the tests did not have
+  these two shapes, so the tests passed. They have them now.
+
+- **A function inside a block can call itself.** The specification did not say
+  what its name means there, and each reader expected this.
+
+- **A program gives the terminal back**, also after a signal and after
+  `read_key`.
+
+- **`miru fmt` and `miru migrate` write a new file and then put it in place.** A
+  full disk no longer costs the source.
+
 ## 2.1: one builtin, and the check that should have caught it
 
 Shipped. The first 2.x release, and it exercises section 2.3 of the guarantee

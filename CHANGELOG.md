@@ -8,7 +8,7 @@ All notable changes to MiruScriptX are recorded here. The format is based on
 Keep a Changelog (https://keepachangelog.com), and the project aims to follow
 semantic versioning.
 
-## Unreleased
+## 2.2.0 (2027-01-02)
 
 ### Added
 
@@ -34,16 +34,104 @@ semantic versioning.
   the escape sequences inside it takes them into a file. A wrong name is an
   error also when the output is a file. More names can come later, and these
   cannot change. The terminal gets its colours back when the program ends.
+- **A Stop button in the playground.** It ends a program that takes too long,
+  such as a loop with no end.
+
+### Changed
+
+- **A function inside a block can call itself.** Its name means that function,
+  in its own body and in its defaults. Before, the name was undefined there, or
+  it was an outer name. A program changes its result only if an inner function
+  has the same name as an outer one and uses that name in its body or in a
+  default.
+- **`range`, `replace`, and `join` refuse a result that is too large.** Closes
+  #58. `range` makes at most 50 million values. `replace` and `join` make at
+  most 500 million bytes. Each one gives an error that `try` can catch. Before,
+  a wrong number could use all the memory, and the system stopped the program
+  with no message.
+- **A link from Share shows its program and waits for Run.** Before, the program
+  ran when the page opened.
+- **The playground can refuse a program that nests very deeply.** A browser has
+  less room for it than a terminal has. The page says so and goes on. `miru`
+  still runs the program.
+- **The project is under the MPL-2.0 licence**, and its home is the ZeroWarnings
+  organization.
 
 ### Fixed
+
+The language:
+
+- **`let` in an arm of a `match` no longer damages the variables after it.** A
+  program could read a wrong value, or stop with an internal error.
+- **`match` gives the correct value inside a larger expression**, such as an
+  array, a call, or a sum.
+- **A long `else if` chain, a long sum, and a long f-string no longer stop the
+  process.**
+- **`sort`, `min`, and `max` put large integers in the exact order** when a
+  float is among them.
+- **A value that holds the same array many times prints and compares in a short
+  time.** Before, it could fill the memory or never end. After 100 million bytes
+  of repeated text, printing writes `[...]`, `{...}`, or `...` for each further
+  repeat.
+- **A file that starts with a byte order mark runs.** Some editors on Windows
+  write one.
+
+The tools:
+
+- **`miru fmt` keeps the parentheses around an `if` or a `match` that starts a
+  statement.** Without them, the program had a different meaning.
+- **`miru fmt` keeps a comment above the arm or the `else` that it describes**,
+  and it keeps the text of a comment, such as `/// text` or an indent.
+- **`miru fmt` writes a float that is too large as a number that parses.**
+- **`miru fmt` and `miru migrate` accept very long `else if` chains and very long
+  expressions in nested functions.**
+- **`miru fmt -w` and `miru migrate -w` do not lose the file on a full disk.**
+  They write a new file and then put it in the place of the old one. Where that
+  is not possible, they write in place as before.
+- **`miru migrate` keeps a map key.** `m.match` becomes `m["match"]`, because a
+  key is data. A field of an import becomes `a.match_`.
+- **`miru migrate` says "nothing to change" for a version 2 program that uses
+  `match`.** Before, it gave a syntax error.
+- **`install.sh` does nothing when only a part of it arrives.**
+
+The terminal and the session:
 
 - **Ctrl-C gives the terminal back.** A signal ends a program at once, so a
   program that hid the cursor and did not read keys left the shell with no
   cursor. `miru` now puts back the cursor and the colours first, for Ctrl-C,
   for a `kill`, and for a window that closes.
+- **A signal during `read_key` gives the terminal back too.** Before, the shell
+  did not show what a person typed.
 - **`hide_cursor()` puts no control characters in a file.** `miru` shows the
   cursor again when a program ends. It did that also when the output was not a
   terminal, so the file ended with an escape sequence.
+- **`read_key` gives each key when many arrive together.** Before, it lost some,
+  and it could read an arrow key as Escape.
+- **`input` works after `read_key`.** It gets all the text, and the terminal
+  shows what a person types.
+- **`input("Name: ")` shows its prompt before a person types.**
+- **`exit` ends the interactive session with its code.** Before, it was an error.
+- **`miru run` stops with the code 1 when its output cannot be written**, such as
+  on a full disk. A closed pipe, as in `miru run a.miru | head -1`, also gives
+  the code 1, with no message. The other commands no longer stop with an
+  internal error there.
+
+The playground:
+
+- **The page stays usable while a program runs**, and after a program that is too
+  large for it.
+- **The page shows what a program printed before its error.**
+- **The reference tab lists all the keywords and the correct number of
+  builtins.**
+
+### Documented
+
+- The specification says when arithmetic gives `inf` or `nan`, which names a
+  function inside a block can use, and where a file must declare a name that a
+  builtin also has.
+- The specification says that the language has no limit for memory, and that a
+  chain of many thousand imports can stop the process. Section 2.6 of the
+  stability guarantee names this exception.
 
 ## 2.1.0 (2026-08-24)
 
