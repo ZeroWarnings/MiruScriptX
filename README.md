@@ -10,7 +10,7 @@ _Compiled to bytecode, run on a stack virtual machine_
   <a href="https://github.com/ZeroWarnings/miruscriptx/releases"><img src="https://img.shields.io/github/downloads/ZeroWarnings/miruscriptx/total?style=for-the-badge&label=downloads&labelColor=555555&color=007ec6&logo=github&logoColor=white" alt="Downloads"/></a>
   <img src="https://img.shields.io/badge/Rust-1.94%2B-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust"/>
   <img src="https://img.shields.io/badge/dependencies-4_(57),_1_dev-007ec6?style=for-the-badge" alt="The language declares 4 direct dependencies, two of them platform-specific, over 57 total crates, 1 of them a dev dependency"/>
-  <img src="https://img.shields.io/badge/tests-607_passing-427819?style=for-the-badge" alt="607 tests passing"/>
+  <img src="https://img.shields.io/badge/tests-583_passing-427819?style=for-the-badge" alt="583 tests passing"/>
 </p>
 
 <p align="center">
@@ -231,18 +231,18 @@ compiled to bytecode, and the bytecode runs on a stack virtual machine.
 
 | Stage | Files | Lines | Responsibility |
 | ----- | ----- | ----- | -------------- |
-| **Lexer** | token.rs, lexer.rs | 1789 | Source text to tokens, with line, column, and span tracking |
-| **Parser** | ast.rs, parser.rs | 2515 | Recursive descent plus a Pratt expression parser |
-| **Runtime model** | value.rs, ops.rs, builtins.rs, random.rs | 5721 | Values, operator and indexing rules, the builtin library |
-| **Bytecode engine** | chunk.rs, globals.rs, compiler.rs, vm.rs | 5116 | Compiles the AST to bytecode, runs it on a stack VM, loads modules, and catches errors |
+| **Lexer** | token.rs, lexer.rs | 1739 | Source text to tokens, with line, column, and span tracking |
+| **Parser** | ast.rs, parser.rs | 2379 | Recursive descent plus a Pratt expression parser |
+| **Runtime model** | value.rs, ops.rs, builtins.rs, random.rs | 5324 | Values, operator and indexing rules, the builtin library |
+| **Bytecode engine** | chunk.rs, globals.rs, compiler.rs, vm.rs | 5028 | Compiles the AST to bytecode, runs it on a stack VM, loads modules, and catches errors |
 | **Diagnostics** | suggest.rs | 220 | Chooses the name an error offers back when a program misspells one |
-| **Formatter** | formatter.rs | 1197 | Reprints a program in canonical form (`miru fmt`) |
-| **Migration** | migrate.rs | 966 | Renames what version 2.0 reserves, and reports what no tool should rewrite (`miru migrate`) |
-| **CLI and REPL** | main.rs, repl.rs, replace.rs, keyboard.rs | 1648 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
-| **Library** | lib.rs | 1359 | Ties it together (`parse_program`, `run_source`, `disassemble_source`) |
-| **Total** | **20 files** | **20992** | Written from scratch in Rust |
+| **Formatter** | formatter.rs | 1179 | Reprints a program in canonical form (`miru fmt`) |
+| **Migration** | migrate.rs | 949 | Renames what version 2.0 reserves, and reports what no tool should rewrite (`miru migrate`) |
+| **CLI and REPL** | main.rs, repl.rs, replace.rs, keyboard.rs | 1622 | File runner, `fmt`, `migrate` and `disasm` commands, the REPL, and raw-mode key reading |
+| **Library** | lib.rs | 1352 | Ties it together (`parse_program`, `run_source`, `disassemble_source`) |
+| **Total** | **21 files** | **20253** | Written from scratch in Rust |
 
-The playground is a separate crate: 889 lines of Rust binding the language to
+The playground is a separate crate: 882 lines of Rust binding the language to
 WebAssembly, and 1912 of hand-written HTML, CSS, and JavaScript. It is counted
 apart because it is not the language, and neither its code nor its dependencies
 are involved in running a `.miru` file.
